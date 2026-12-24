@@ -395,6 +395,10 @@ CLASS zcl_da_variants IMPLEMENTATION.
 
   METHOD zif_da_variants~map_value.
 
+    " a caller that maps in place passes one variable for input and for mapping_value,
+    " clearing the result would clear the value to classify with it
+    DATA(input_value) = input.
+
     CLEAR: mapping_value, matched.
 
     DATA(parameter) = CONV ty_parameterid( to_upper( parameter_id ) ).
@@ -411,7 +415,7 @@ CLASS zcl_da_variants IMPLEMENTATION.
     LOOP AT variants INTO DATA(variant).
 
       IF rule_matcher->accepts( variant = variant
-                                input   = input
+                                input   = input_value
                                 element = element ) = abap_false.
         CONTINUE.
       ENDIF.

@@ -120,7 +120,8 @@ INTERFACE zif_da_variants
   "! stops the search and reports no match, which is how a hole is punched into a
   "! range that otherwise maps as a whole.</p>
   "! <p>An input the configured type cannot hold unchanged is refused instead of being
-  "! truncated or rounded into a value that matches.</p>
+  "! truncated or rounded into a value that matches. One variable may be passed for
+  "! <em>input</em> and for <em>mapping_value</em> to translate it in place.</p>
   "!
   "! @parameter parameter_id    | Parameter holding the rules, case insensitive
   "! @parameter program_name    | Program scope, defaults to <em>GLOBAL</em>

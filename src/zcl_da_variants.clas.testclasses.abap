@@ -2370,6 +2370,8 @@ CLASS ltc_mapping DEFINITION FINAL FOR TESTING
     METHODS given_typed_target_then_conv  FOR TESTING RAISING cx_static_check.
     "! A mapping value the caller variable cannot hold must be reported.
     METHODS given_unfit_target_then_err   FOR TESTING.
+    "! One variable may carry the input in and the mapping value out.
+    METHODS given_same_variable_then_map  FOR TESTING RAISING cx_static_check.
     "! An unknown parameter must raise instead of reporting no match.
     METHODS given_unknown_param_then_err  FOR TESTING.
 
@@ -2741,6 +2743,33 @@ CLASS ltc_mapping IMPLEMENTATION.
             act = error->if_t100_message~t100key-msgno
             msg = `The conversion must be named as the cause` ).
     ENDTRY.
+
+  ENDMETHOD.
+
+
+  METHOD given_same_variable_then_map.
+
+    " given
+    insert_variant( value = 'CUST_STD' mapping_value = 'OR' ).
+
+    " when - the caller translates its order type in place
+    DATA(order_type) = CONV zif_da_variants=>ty_value( 'CUST_STD' ).
+    cut->map_value( EXPORTING parameter_id  = test_parameter
+                              program_name  = test_program
+                              input         = order_type
+                    IMPORTING mapping_value = order_type
+                              matched       = DATA(matched) ).
+
+    " then
+    cl_abap_unit_assert=>assert_equals(
+        exp = abap_true
+        act = matched
+        msg = `Clearing the result must not clear the value to classify` ).
+
+    cl_abap_unit_assert=>assert_equals(
+        exp = 'OR'
+        act = order_type
+        msg = `The mapping value must replace the input in the same variable` ).
 
   ENDMETHOD.
 
