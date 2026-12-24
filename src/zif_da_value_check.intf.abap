@@ -36,14 +36,22 @@ INTERFACE zif_da_value_check
     RAISING   zcx_da_variants.
 
   "! Rejects a value that its configured data element could not hold unchanged.
-  "! <p>Three losses happen without any runtime error and are caught here instead:
-  "! <em>NUMC</em> keeps the digits of the source and drops the rest, <em>CHAR</em>
-  "! truncates on the right, and a date field is character like, so a day that does
-  "! not exist in the calendar is copied straight in.</p>
-  "! <p>Leading zeros added by <em>NUMC</em> are not a loss and stay accepted.</p>
+  "! <p>Five losses happen without any runtime error and are caught here instead:</p>
+  "! <ul>
+  "! <li><em>CHAR</em> truncates on the right.</li>
+  "! <li><em>NUMC</em> keeps the digits of the source and drops the rest.</li>
+  "! <li><em>RAW</em> turns everything after the first character that is not hexadecimal
+  "! into zeros.</li>
+  "! <li>Integers and decimals round the decimals they have no place for.</li>
+  "! <li>A date or time field is character like, so a day or an hour that does not
+  "! exist is copied straight in.</li>
+  "! </ul>
+  "! <p>Zeros that <em>NUMC</em> adds on the left and <em>RAW</em> on the right are not a
+  "! loss and stay accepted. Binary floating point has no exact decimals, so a value for
+  "! such a type only has to be a number.</p>
   "! @parameter value           | Value as it is stored in the configuration table
   "! @parameter data_element    | Configured type, initial for the native column type
-  "! @raising   zcx_da_variants | The value would be truncated, filtered or is no date
+  "! @raising   zcx_da_variants | The value would be changed, or is no date or time
   METHODS check_value
     IMPORTING value        TYPE zif_da_variants=>ty_value
               data_element TYPE zif_da_variants=>ty_data_el

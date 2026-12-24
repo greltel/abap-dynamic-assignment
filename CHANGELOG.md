@@ -6,6 +6,40 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `ZIF_DA_RULE_CHECK` with `ZCL_DA_RULE_CHECK`: one completeness check for the
+  API and the Fiori application, injected like every other collaborator.
+- Messages 025 `unknown_sign`, 026 `unknown_option` and 027 `bounds_reversed`.
+- 66 unit tests (210 in total): every operator below, at and above its bounds,
+  the limits of dates and times, lost counter races, the content of the
+  mapping table.
+
+### Changed
+- `ZTDA_VARIANTS` is buffered generically by client, program and parameter.
+  Reading a parameter again is served from the table buffer; numbering and
+  replacing keep reading the database. Other application servers see a change
+  after the next buffer synchronisation.
+- The behavior pool refuses a blank `Value` on save, as the API already did.
+  The mandatory flag only marks the field on the user interface.
+
+### Fixed
+- `map_value` truncated, filtered or rounded an input its data element could
+  not hold and then matched the rule for the rest of it: `INVALID` found the
+  rule for `I`, `ABC` a rule for small numbers. Such an input is now refused.
+- `map_value` lost the input, and with it the match, when the caller passed the
+  same variable for `input` and `mapping_value`.
+- `CP` and `NP` compared the input together with the blanks that pad its field.
+  The ABAP keyword documentation counts them as part of the left operand, so a
+  pattern that does not end with `*`, such as `*_RET`, could miss `CUST_RET`.
+- Neither the API nor the behavior pool checked the sign and the operator. An
+  unknown one, a lower case one included, was stored; `map_value` skipped the
+  rule or took it for an include, and a `SELECT` with the range ended in the
+  runtime error `SAPSQL_IN_ITAB_ILLEGAL_OPTION` or `..._ILLEGAL_SIGN`.
+- `BT` and `NB` with the lower bound above the upper bound were stored and
+  answered for nothing or for everything.
+- The type check accepted decimals an integer or decimal type rounds away, text
+  in a byte type, and a date or time behind a leading blank.
+
 ## [3.0.0] — 2026-09-19
 
 Breaking release. See *Upgrading from 2.x* in the README before upgrading.

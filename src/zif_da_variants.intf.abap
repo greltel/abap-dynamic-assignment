@@ -53,6 +53,8 @@ INTERFACE zif_da_variants
   "! <p>Only the targets the caller actually supplies are computed. Every value is
   "! written into the caller's own variable, so a <em>RANGE OF matnr</em> comes back
   "! as a real MATNR range with both bounds converted by the DDIC type.</p>
+  "! <p>The shipped table is buffered. A change made on another application server is seen
+  "! after the next buffer synchronisation, one made on this server immediately.</p>
   "!
   "! @parameter parameter_id        | Parameter to read, case insensitive
   "! @parameter program_name        | Program scope, defaults to <em>GLOBAL</em>
@@ -119,13 +121,16 @@ INTERFACE zif_da_variants
   "! <p>The first rule that answers decides. A rule with <em>sign_exclude</em> that answers
   "! stops the search and reports no match, which is how a hole is punched into a
   "! range that otherwise maps as a whole.</p>
+  "! <p>An input the configured type cannot hold unchanged is refused instead of being
+  "! truncated or rounded into a value that matches. One variable may be passed for
+  "! <em>input</em> and for <em>mapping_value</em> to translate it in place.</p>
   "!
   "! @parameter parameter_id    | Parameter holding the rules, case insensitive
   "! @parameter program_name    | Program scope, defaults to <em>GLOBAL</em>
   "! @parameter input           | Value to classify
   "! @parameter mapping_value   | Mapping value of the rule that matched
   "! @parameter matched         | <em>abap_true</em> when a rule included the input
-  "! @raising   zcx_da_variants | The parameter is unknown, or a value does not convert
+  "! @raising   zcx_da_variants | The parameter is unknown, or a type cannot hold a value
   METHODS map_value
     IMPORTING parameter_id  TYPE ty_parameterid
               program_name  TYPE ty_progname OPTIONAL

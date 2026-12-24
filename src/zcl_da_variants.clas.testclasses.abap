@@ -35,6 +35,56 @@ CLASS ltd_fixed_system_context IMPLEMENTATION.
 
 ENDCLASS.
 
+
+"! Repository in which another LUW is faster: the first inserts find their counter taken.
+CLASS ltd_contested_repository DEFINITION FINAL FOR TESTING.
+
+  PUBLIC SECTION.
+
+    INTERFACES zif_da_repository PARTIALLY IMPLEMENTED.
+
+    "! Rows that made it into the table.
+    DATA stored   TYPE zif_da_variants=>ty_variants READ-ONLY.
+    "! Inserts that were tried, successful or not.
+    DATA attempts TYPE i READ-ONLY.
+
+    "! @parameter lost_races | Inserts that find their counter taken before one succeeds
+    METHODS constructor
+      IMPORTING lost_races TYPE i.
+
+  PRIVATE SECTION.
+
+    DATA lost_races TYPE i.
+
+ENDCLASS.
+
+
+CLASS ltd_contested_repository IMPLEMENTATION.
+
+  METHOD constructor.
+    me->lost_races = lost_races.
+  ENDMETHOD.
+
+  METHOD zif_da_repository~read_last_counters.
+    " every lost race left a row of the other LUW behind
+    result = VALUE #( FOR key IN keys
+                      ( progname    = key-progname
+                        parameterid = key-parameterid
+                        counter     = attempts ) ).
+  ENDMETHOD.
+
+  METHOD zif_da_repository~insert_row.
+    attempts += 1.
+    result = xsdbool( attempts > lost_races ).
+
+    IF result = abap_true.
+      INSERT row INTO TABLE stored.
+    ENDIF.
+  ENDMETHOD.
+
+ENDCLASS.
+
+
 "! Covers {@link ZCL_DA_VARIANTS} through its public interface.
 "! <p>The configuration table is replaced by an Open SQL test double, so no test
 "! touches real data and no test depends on what happens to exist in the system.</p>
@@ -68,6 +118,8 @@ CLASS ltc_variants DEFINITION FINAL FOR TESTING
     METHODS given_bt_then_sign_and_option FOR TESTING RAISING cx_static_check.
     "! An EQ variant must leave HIGH untouched.
     METHODS given_eq_then_high_empty      FOR TESTING RAISING cx_static_check.
+    "! In a date range that is an initial date, not eight blanks.
+    METHODS given_eq_date_then_no_high    FOR TESTING RAISING cx_static_check.
     "! Range lines follow the counter, not the insertion order.
     METHODS given_two_rows_then_ordered   FOR TESTING RAISING cx_static_check.
 
@@ -86,6 +138,8 @@ CLASS ltc_variants DEFINITION FINAL FOR TESTING
     METHODS given_data_el_then_typed      FOR TESTING RAISING cx_static_check.
     "! Rows without a mapping value are not part of the mapping table.
     METHODS given_no_map_value_then_skip  FOR TESTING RAISING cx_static_check.
+    "! Every line pairs a value with its own mapping value.
+    METHODS given_pairs_then_both_filled  FOR TESTING RAISING cx_static_check.
 
     " ----- get_variant, normalisation and error paths ---------------------
     "! Parameter and program are matched case insensitively.
@@ -96,6 +150,8 @@ CLASS ltc_variants DEFINITION FINAL FOR TESTING
     METHODS given_inactive_then_error     FOR TESTING.
     "! An unknown parameter must raise instead of returning empty.
     METHODS given_no_row_then_error       FOR TESTING.
+    "! A failed read must not leave the answer of an earlier one in the caller variable.
+    METHODS given_no_row_then_cleared     FOR TESTING.
     "! Mixed data elements inside one parameter must be rejected.
     METHODS given_mixed_types_then_error  FOR TESTING.
     "! A stored data element that no longer exists must be reported.
@@ -110,6 +166,8 @@ CLASS ltc_variants DEFINITION FINAL FOR TESTING
     METHODS given_counter_then_replace    FOR TESTING RAISING cx_static_check.
     "! Replacing a row keeps its original creator.
     METHODS given_replace_then_creator    FOR TESTING RAISING cx_static_check.
+    "! Replacing a row moves the change stamps, which are the etags of the Fiori application.
+    METHODS given_replace_then_new_etag   FOR TESTING RAISING cx_static_check.
     "! An omitted description is generated.
     METHODS given_no_descr_then_generated FOR TESTING RAISING cx_static_check.
     "! The generated description names the date, the time and the user of the context.
@@ -124,6 +182,8 @@ CLASS ltc_variants DEFINITION FINAL FOR TESTING
     METHODS given_no_option_then_eq       FOR TESTING RAISING cx_static_check.
     "! Program, parameter and data element are stored in upper case.
     METHODS given_lower_case_then_upper   FOR TESTING RAISING cx_static_check.
+    "! A mapping value that fits its data element is stored together with it.
+    METHODS given_map_el_then_stored      FOR TESTING RAISING cx_static_check.
     "! A row written as inactive is not returned by get_variant.
     METHODS given_inactive_then_not_read  FOR TESTING.
 
@@ -134,10 +194,14 @@ CLASS ltc_variants DEFINITION FINAL FOR TESTING
     METHODS given_struct_element_then_err FOR TESTING.
     "! An unknown mapping data element must be rejected.
     METHODS given_bad_map_el_then_error   FOR TESTING.
+    "! It must be rejected without a mapping value, too, not with the first one that needs it.
+    METHODS given_lone_map_el_then_error  FOR TESTING.
     "! BT without an upper bound must be rejected.
     METHODS given_bt_no_high_then_error   FOR TESTING.
     "! NB without an upper bound must be rejected.
     METHODS given_nb_no_high_then_error   FOR TESTING.
+    "! An operator nobody evaluates must not reach the table.
+    METHODS given_bad_option_then_error   FOR TESTING.
 
     " ----- conversion and tolerance paths ---------------------------------
     "! A value that does not fit the configured numeric type must be reported.
@@ -306,6 +370,25 @@ CLASS ltc_variants IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD given_eq_date_then_no_high.
+
+    " given
+    insert_variant( value = '20260918' option = 'EQ' ).
+
+    " when
+    DATA date_range TYPE RANGE OF d.
+    cut->get_variant( EXPORTING parameter_id = test_parameter
+                                program_name = test_program
+                      IMPORTING range        = date_range ).
+
+    " then
+    cl_abap_unit_assert=>assert_initial(
+        act = date_range[ 1 ]-high
+        msg = `An upper bound that is not configured must not become a date of blanks` ).
+
+  ENDMETHOD.
+
+
   METHOD given_two_rows_then_ordered.
 
     " given - inserted in reverse order on purpose
@@ -463,6 +546,44 @@ CLASS ltc_variants IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD given_pairs_then_both_filled.
+
+    " given
+    insert_variant( value = 'CUST_STD' counter = '00001' mapping_value = 'OR' ).
+    insert_variant( value = 'CUST_RET' counter = '00002' mapping_value = 'RE' ).
+
+    " when
+    DATA mapping_values TYPE REF TO data.
+    cut->get_variant( EXPORTING parameter_id   = test_parameter
+                                program_name   = test_program
+                      IMPORTING mapping_values = mapping_values ).
+
+    " then
+    FIELD-SYMBOLS <pairs> TYPE STANDARD TABLE.
+    ASSIGN mapping_values->* TO <pairs>.
+
+    DATA pairs TYPE string.
+
+    LOOP AT <pairs> ASSIGNING FIELD-SYMBOL(<pair>).
+      ASSIGN COMPONENT `VALUE` OF STRUCTURE <pair> TO FIELD-SYMBOL(<value>).
+      cl_abap_unit_assert=>assert_subrc( exp = 0
+                                         msg = `The pair must have a column VALUE` ).
+
+      ASSIGN COMPONENT `MAPPING_VALUE` OF STRUCTURE <pair> TO FIELD-SYMBOL(<mapping_value>).
+      cl_abap_unit_assert=>assert_subrc( exp = 0
+                                         msg = `The pair must have a column MAPPING_VALUE` ).
+
+      pairs = |{ pairs }{ <value> }={ <mapping_value> };|.
+    ENDLOOP.
+
+    cl_abap_unit_assert=>assert_equals(
+        exp = `CUST_STD=OR;CUST_RET=RE;`
+        act = pairs
+        msg = `Every line must pair a value with its own mapping value` ).
+
+  ENDMETHOD.
+
+
   METHOD given_lower_case_then_found.
 
     " given
@@ -534,6 +655,28 @@ CLASS ltc_variants IMPLEMENTATION.
 
       CATCH zcx_da_variants.
         " then - expected
+    ENDTRY.
+
+  ENDMETHOD.
+
+
+  METHOD given_no_row_then_cleared.
+
+    " given - the variable still holds the answer of an earlier call
+    DATA(value) = CONV zif_da_variants=>ty_value( 'EARLIER' ).
+
+    " when
+    TRY.
+        cut->get_variant( EXPORTING parameter_id = 'DOES_NOT_EXIST'
+                          IMPORTING field_value  = value ).
+
+        cl_abap_unit_assert=>fail( msg = `An unknown parameter must raise ZCX_DA_VARIANTS` ).
+
+      CATCH zcx_da_variants.
+        " then
+        cl_abap_unit_assert=>assert_initial(
+            act = value
+            msg = `A failed read must not pass for the answer of an earlier one` ).
     ENDTRY.
 
   ENDMETHOD.
@@ -667,6 +810,38 @@ CLASS ltc_variants IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD given_replace_then_new_etag.
+
+    " given
+    insert_variant( value = 'A' ).
+
+    " when
+    cut->set_variant( parameter_id = test_parameter
+                      program_name = test_program
+                      counter      = '00001'
+                      field_value  = 'B' ).
+
+    " then
+    DATA(row) = read_row( ).
+
+    cl_abap_unit_assert=>assert_equals(
+        exp = ltd_fixed_system_context=>time_stamp
+        act = row-local_last_changed_at
+        msg = `The etag must move, or the application would overwrite the change` ).
+
+    cl_abap_unit_assert=>assert_equals(
+        exp = ltd_fixed_system_context=>time_stamp
+        act = row-last_changed_at
+        msg = `The total etag must move, or an open draft would overwrite the change` ).
+
+    cl_abap_unit_assert=>assert_equals(
+        exp = ltd_fixed_system_context=>user
+        act = row-last_changed_by
+        msg = `A replaced row must name who changed it` ).
+
+  ENDMETHOD.
+
+
   METHOD given_no_descr_then_generated.
 
     " when
@@ -790,6 +965,31 @@ CLASS ltc_variants IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD given_map_el_then_stored.
+
+    " when
+    cut->set_variant( parameter_id         = test_parameter
+                      program_name         = test_program
+                      field_value          = 'CUST_STD'
+                      mapping_field_value  = 'E'
+                      mapping_data_element = 'ZDE_DA_SIGN' ).
+
+    " then
+    DATA(row) = read_row( ).
+
+    cl_abap_unit_assert=>assert_equals(
+        exp = 'E'
+        act = row-mapping_value
+        msg = `A mapping value that fits its data element must be stored` ).
+
+    cl_abap_unit_assert=>assert_equals(
+        exp = 'ZDE_DA_SIGN'
+        act = row-mapping_data_el
+        msg = `The data element of the mapping value must be stored with it` ).
+
+  ENDMETHOD.
+
+
   METHOD given_inactive_then_not_read.
 
     " given
@@ -871,6 +1071,26 @@ CLASS ltc_variants IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD given_lone_map_el_then_error.
+
+    TRY.
+        cut->set_variant( parameter_id         = test_parameter
+                          program_name         = test_program
+                          field_value          = '123'
+                          mapping_data_element = 'ZDE_DOES_NOT_EXIST' ).
+
+        cl_abap_unit_assert=>fail( msg = `An unknown mapping data element must be rejected` ).
+
+      CATCH zcx_da_variants INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals(
+            exp = zcx_da_variants=>invalid_mapping_element-msgno
+            act = error->if_t100_message~t100key-msgno
+            msg = `The mapping element must be named as the cause` ).
+    ENDTRY.
+
+  ENDMETHOD.
+
+
   METHOD given_bt_no_high_then_error.
 
     TRY.
@@ -900,6 +1120,26 @@ CLASS ltc_variants IMPLEMENTATION.
 
       CATCH zcx_da_variants.
         " then - expected
+    ENDTRY.
+
+  ENDMETHOD.
+
+
+  METHOD given_bad_option_then_error.
+
+    TRY.
+        cut->set_variant( parameter_id = test_parameter
+                          program_name = test_program
+                          field_value  = '1000'
+                          option       = 'XX' ).
+
+        cl_abap_unit_assert=>fail( msg = 'An unknown operator must be rejected on write' ).
+
+      CATCH zcx_da_variants INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals(
+            exp = zcx_da_variants=>unknown_option-msgno
+            act = error->if_t100_message~t100key-msgno
+            msg = `The operator must be named as the cause` ).
     ENDTRY.
 
   ENDMETHOD.
@@ -1048,12 +1288,21 @@ CLASS ltc_variants IMPLEMENTATION.
 
   METHOD given_default_table_then_ok.
 
+    " given
+    insert_variant( value = '1000' ).
+
     " when - the table the framework ships with, spelled in lower case, without packages
-    DATA(default_table) = NEW zcl_da_variants( table_name = 'ztda_variants' ).
+    cut = NEW zcl_da_variants( table_name = 'ztda_variants' ).
+
+    DATA value TYPE zif_da_variants=>ty_value.
+    cut->get_variant( EXPORTING parameter_id = test_parameter
+                                program_name = test_program
+                      IMPORTING field_value  = value ).
 
     " then
-    cl_abap_unit_assert=>assert_bound(
-        act = default_table
+    cl_abap_unit_assert=>assert_equals(
+        exp = '1000'
+        act = value
         msg = `The shipped table must work without any package list` ).
 
   ENDMETHOD.
@@ -1083,7 +1332,8 @@ CLASS ltc_variants IMPLEMENTATION.
     SELECT SINGLE FROM ztda_variants
       FIELDS progname, parameterid, counter, is_active, sign, opt,
              value, high_value, data_element, mapping_value, mapping_data_el,
-             description, created_by, created_at
+             description, created_by, created_at,
+             last_changed_by, last_changed_at, local_last_changed_at
       WHERE progname    = @test_program
         AND parameterid = @test_parameter
         AND counter     = @counter
@@ -1233,6 +1483,10 @@ CLASS ltc_defects DEFINITION FINAL FOR TESTING
     METHODS given_two_appends_then_no_loss FOR TESTING.
     "! Guard: a counter parked in the draft table must not be handed out twice.
     METHODS given_draft_counter_then_next  FOR TESTING RAISING cx_static_check.
+    "! A counter another LUW took in the meantime is replaced by the next one.
+    METHODS given_lost_race_then_next_ctr  FOR TESTING RAISING cx_static_check.
+    "! An append that loses every race gives up after five attempts and says so.
+    METHODS given_all_lost_then_message    FOR TESTING.
 
     " ----- defect 2, conversion errors on read must be reported --------------
     "! A value that does not fit a numeric caller range must raise, not dump.
@@ -1241,6 +1495,10 @@ CLASS ltc_defects DEFINITION FINAL FOR TESTING
     METHODS given_int_values_then_error    FOR TESTING.
     "! An upper bound that does not fit the caller range must raise, not dump.
     METHODS given_bad_high_then_error      FOR TESTING.
+    "! A rejected read must not leave the lines before the bad one in the caller range.
+    METHODS given_half_range_then_empty    FOR TESTING.
+    "! A rejected read must not leave the lines before the bad one in the caller table.
+    METHODS given_half_values_then_empty   FOR TESTING.
 
     " ----- defect 3, the mapping type is resolved from the wrong row ---------
     "! Mixed mapping data elements inside one parameter must be rejected.
@@ -1374,6 +1632,112 @@ CLASS ltc_defects IMPLEMENTATION.
         exp = 'A'
         act = read_row( '00008' )-value
         msg = 'A counter parked in the draft table must not be handed out twice' ).
+
+  ENDMETHOD.
+
+
+  METHOD given_lost_race_then_next_ctr.
+
+    " given - another LUW inserts counter 00001 between the read and the insert
+    DATA(repository) = NEW ltd_contested_repository( lost_races = 1 ).
+
+    cut = NEW zcl_da_variants( repository     = repository
+                               system_context = NEW ltd_fixed_system_context( ) ).
+
+    " when
+    cut->set_variant( parameter_id = test_parameter
+                      program_name = test_program
+                      field_value  = 'A' ).
+
+    " then
+    cl_abap_unit_assert=>assert_equals(
+        exp = '00002'
+        act = repository->stored[ 1 ]-counter
+        msg = `A taken counter must be replaced by the next free one` ).
+
+  ENDMETHOD.
+
+
+  METHOD given_all_lost_then_message.
+
+    " given - whatever counter is tried, somebody else has it
+    DATA(repository) = NEW ltd_contested_repository( lost_races = 100 ).
+
+    " when
+    TRY.
+        cut = NEW zcl_da_variants( repository     = repository
+                                   system_context = NEW ltd_fixed_system_context( ) ).
+
+        cut->set_variant( parameter_id = test_parameter
+                          program_name = test_program
+                          field_value  = 'A' ).
+
+        cl_abap_unit_assert=>fail( msg = `An append that finds no free counter must be reported` ).
+
+      CATCH zcx_da_variants INTO DATA(error).
+        " then
+        cl_abap_unit_assert=>assert_equals(
+            exp = zcx_da_variants=>counter_not_secured-msgno
+            act = error->if_t100_message~t100key-msgno
+            msg = `The lost races must be named as the cause` ).
+    ENDTRY.
+
+    cl_abap_unit_assert=>assert_equals(
+        exp = 5
+        act = repository->attempts
+        msg = `An append must give up after five attempts, not run forever` ).
+
+  ENDMETHOD.
+
+
+  METHOD given_half_range_then_empty.
+
+    " given - the first line converts, the second does not
+    insert_variant( counter = '00001' value = '1000' ).
+    insert_variant( counter = '00002' value = 'ABC' ).
+
+    " when
+    DATA number_range TYPE RANGE OF i.
+
+    TRY.
+        cut->get_variant( EXPORTING parameter_id = test_parameter
+                                    program_name = test_program
+                          IMPORTING range        = number_range ).
+
+        cl_abap_unit_assert=>fail( msg = `A value that does not fit must be reported` ).
+
+      CATCH zcx_da_variants.
+        " then
+        cl_abap_unit_assert=>assert_initial(
+            act = number_range
+            msg = `Half a range would select too little without anybody noticing` ).
+    ENDTRY.
+
+  ENDMETHOD.
+
+
+  METHOD given_half_values_then_empty.
+
+    " given - the first line converts, the second does not
+    insert_variant( counter = '00001' value = '1000' ).
+    insert_variant( counter = '00002' value = 'ABC' ).
+
+    " when
+    DATA numbers TYPE STANDARD TABLE OF i WITH EMPTY KEY.
+
+    TRY.
+        cut->get_variant( EXPORTING parameter_id = test_parameter
+                                    program_name = test_program
+                          IMPORTING values       = numbers ).
+
+        cl_abap_unit_assert=>fail( msg = `A value that does not fit must be reported` ).
+
+      CATCH zcx_da_variants.
+        " then
+        cl_abap_unit_assert=>assert_initial(
+            act = numbers
+            msg = `Half a value table must not reach the caller` ).
+    ENDTRY.
 
   ENDMETHOD.
 
@@ -2004,6 +2368,8 @@ CLASS ltc_mapping DEFINITION FINAL FOR TESTING
     METHODS given_eq_then_mapped          FOR TESTING RAISING cx_static_check.
     "! A value no rule answers for must be reported as unmatched.
     METHODS given_no_rule_then_unmatched  FOR TESTING RAISING cx_static_check.
+    "! A call without a match must not leave the answer of the call before it behind.
+    METHODS given_no_rule_then_cleared    FOR TESTING RAISING cx_static_check.
     "! Regression: BT must compare in the DDIC type, not on the stored string.
     METHODS given_numeric_bt_then_typed   FOR TESTING RAISING cx_static_check.
     "! A value outside the bounds of a BT rule must not map.
@@ -2024,6 +2390,10 @@ CLASS ltc_mapping DEFINITION FINAL FOR TESTING
     " ----- typing and error paths -------------------------------------------
     "! The mapping value arrives converted into the caller's own type.
     METHODS given_typed_target_then_conv  FOR TESTING RAISING cx_static_check.
+    "! A mapping value the caller variable cannot hold must be reported.
+    METHODS given_unfit_target_then_err   FOR TESTING.
+    "! One variable may carry the input in and the mapping value out.
+    METHODS given_same_variable_then_map  FOR TESTING RAISING cx_static_check.
     "! An unknown parameter must raise instead of reporting no match.
     METHODS given_unknown_param_then_err  FOR TESTING.
 
@@ -2103,6 +2473,34 @@ CLASS ltc_mapping IMPLEMENTATION.
         exp = abap_false
         act = matched
         msg = 'A value no rule answers for must be reported as unmatched' ).
+
+  ENDMETHOD.
+
+
+  METHOD given_no_rule_then_cleared.
+
+    " given - a caller in a loop, the call before has filled its variables
+    insert_variant( value = 'CUST_STD' mapping_value = 'OR' ).
+
+    DATA(mapped)  = CONV zif_da_variants=>ty_value( 'OR' ).
+    DATA(matched) = abap_true.
+
+    " when
+    cut->map_value( EXPORTING parameter_id  = test_parameter
+                              program_name  = test_program
+                              input         = 'SOMETHING_ELSE'
+                    IMPORTING mapping_value = mapped
+                              matched       = matched ).
+
+    " then
+    cl_abap_unit_assert=>assert_initial(
+        act = mapped
+        msg = `The mapping value of an earlier match must not survive` ).
+
+    cl_abap_unit_assert=>assert_equals(
+        exp = abap_false
+        act = matched
+        msg = `An earlier match must not be reported again` ).
 
   ENDMETHOD.
 
@@ -2344,6 +2742,60 @@ CLASS ltc_mapping IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD given_unfit_target_then_err.
+
+    " given
+    insert_variant( value = 'CUST_STD' mapping_value = 'ABC' ).
+
+    " when - the caller keeps the mapping value in a number
+    DATA order_type TYPE i.
+
+    TRY.
+        cut->map_value( EXPORTING parameter_id  = test_parameter
+                                  program_name  = test_program
+                                  input         = 'CUST_STD'
+                        IMPORTING mapping_value = order_type ).
+
+        cl_abap_unit_assert=>fail( msg = `A mapping value that does not fit must be reported` ).
+
+      CATCH zcx_da_variants INTO DATA(error).
+        " then
+        cl_abap_unit_assert=>assert_equals(
+            exp = zcx_da_variants=>conversion_failed-msgno
+            act = error->if_t100_message~t100key-msgno
+            msg = `The conversion must be named as the cause` ).
+    ENDTRY.
+
+  ENDMETHOD.
+
+
+  METHOD given_same_variable_then_map.
+
+    " given
+    insert_variant( value = 'CUST_STD' mapping_value = 'OR' ).
+
+    " when - the caller translates its order type in place
+    DATA(order_type) = CONV zif_da_variants=>ty_value( 'CUST_STD' ).
+    cut->map_value( EXPORTING parameter_id  = test_parameter
+                              program_name  = test_program
+                              input         = order_type
+                    IMPORTING mapping_value = order_type
+                              matched       = DATA(matched) ).
+
+    " then
+    cl_abap_unit_assert=>assert_equals(
+        exp = abap_true
+        act = matched
+        msg = `Clearing the result must not clear the value to classify` ).
+
+    cl_abap_unit_assert=>assert_equals(
+        exp = 'OR'
+        act = order_type
+        msg = `The mapping value must replace the input in the same variable` ).
+
+  ENDMETHOD.
+
+
   METHOD given_unknown_param_then_err.
 
     TRY.
@@ -2444,9 +2896,10 @@ CLASS ltc_delete IMPLEMENTATION.
 
   METHOD given_counter_then_one_gone.
 
-    " given
+    " given - two rows have to stay, a delete that hits the others changes both numbers
     insert_variant( counter = '00001' ).
     insert_variant( counter = '00002' ).
+    insert_variant( counter = '00003' ).
 
     " when
     DATA(removed) = cut->delete_variant( parameter_id = test_parameter
@@ -2455,7 +2908,7 @@ CLASS ltc_delete IMPLEMENTATION.
 
     " then
     cl_abap_unit_assert=>assert_equals(
-        exp = |1{ 1 }|
+        exp = |1{ 2 }|
         act = |{ removed }{ count_rows( ) }|
         msg = 'A named counter must remove exactly that row' ).
 

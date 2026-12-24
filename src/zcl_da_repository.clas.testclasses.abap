@@ -25,6 +25,8 @@ CLASS ltc_repository DEFINITION FINAL
     METHODS given_two_keys_then_both    FOR TESTING RAISING cx_static_check.
     "! A key that is already taken is answered with false, not with an error.
     METHODS given_taken_key_then_false  FOR TESTING RAISING cx_static_check.
+    "! The creation stamp is that of the row itself, not that of a row next to it.
+    METHODS given_neighbours_then_own   FOR TESTING RAISING cx_static_check.
     "! Deleting a whole parameter reports how many rows went.
     METHODS given_delete_all_then_count FOR TESTING RAISING cx_static_check.
 
@@ -102,6 +104,10 @@ CLASS ltc_repository IMPLEMENTATION.
     insert_variant( counter   = '00009'
                     parameter = 'UNASKED' ).
 
+    DATA drafts TYPE STANDARD TABLE OF ztda_variants_d WITH EMPTY KEY.
+    drafts = VALUE #( ( progname = test_program parameterid = 'PARKED' counter = '00002' ) ).
+    sql_environment->insert_test_data( drafts ).
+
     " when - the same key twice, as a request with two entities would send it
     DATA(counters) = cut->read_last_counters( VALUE #( progname = test_program
                                                        ( parameterid = test_parameter )
@@ -129,6 +135,23 @@ CLASS ltc_repository IMPLEMENTATION.
     " then
     cl_abap_unit_assert=>assert_false( act = inserted
                                        msg = `A taken key is a signal for the caller, not an error` ).
+  ENDMETHOD.
+
+  METHOD given_neighbours_then_own.
+    " given - three rows that differ from the one asked for in one key field each
+    sql_environment->insert_test_data( VALUE zcl_da_variants=>ty_variants(
+        ( progname = 'ANOTHER'    parameterid = test_parameter counter = '00001' created_by = 'NEIGHBOUR' )
+        ( progname = test_program parameterid = 'OTHER'        counter = '00001' created_by = 'NEIGHBOUR' )
+        ( progname = test_program parameterid = test_parameter counter = '00001' created_by = 'CREATOR' )
+        ( progname = test_program parameterid = test_parameter counter = '00002' created_by = 'NEIGHBOUR' ) ) ).
+
+    " when
+    DATA(creation_info) = cut->read_creation_info( row( '00001' ) ).
+
+    " then
+    cl_abap_unit_assert=>assert_equals( exp = 'CREATOR'
+                                        act = creation_info-created_by
+                                        msg = `A replaced row must keep its own creator` ).
   ENDMETHOD.
 
   METHOD given_delete_all_then_count.

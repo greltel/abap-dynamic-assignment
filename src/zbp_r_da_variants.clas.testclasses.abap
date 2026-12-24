@@ -387,6 +387,14 @@ CLASS ltc_validations DEFINITION FINAL
     METHODS given_eq_with_high_then_fail  FOR TESTING RAISING cx_static_check.
     "! A rejected variant must carry a message for the user.
     METHODS given_failure_then_message    FOR TESTING RAISING cx_static_check.
+    "! An operator nobody evaluates must be rejected.
+    METHODS given_bad_option_then_fail    FOR TESTING RAISING cx_static_check.
+    "! A sign other than include and exclude must be rejected.
+    METHODS given_bad_sign_then_fail      FOR TESTING RAISING cx_static_check.
+    "! Bounds in the wrong order must be rejected.
+    METHODS given_reversed_bt_then_fail   FOR TESTING RAISING cx_static_check.
+    "! The mandatory flag only marks the field, a blank value must be rejected on save.
+    METHODS given_no_value_then_fail      FOR TESTING RAISING cx_static_check.
     "! An unknown data element must be rejected.
     METHODS given_bad_element_then_fail   FOR TESTING RAISING cx_static_check.
     "! A structured type must be rejected as data element.
@@ -412,6 +420,7 @@ CLASS ltc_validations DEFINITION FINAL
       IMPORTING !value          TYPE ztda_variants-value           DEFAULT 'A'
                 high_value      TYPE ztda_variants-high_value      OPTIONAL
                 !option         TYPE zde_da_opt                    DEFAULT 'EQ'
+                !sign           TYPE zde_da_sign                   DEFAULT 'I'
                 data_element    TYPE ztda_variants-data_element    OPTIONAL
                 mapping_value   TYPE ztda_variants-mapping_value   OPTIONAL
                 mapping_data_el TYPE ztda_variants-mapping_data_el OPTIONAL
@@ -481,6 +490,41 @@ CLASS ltc_validations IMPLEMENTATION.
 
     cl_abap_unit_assert=>assert_true( act = has_message
                                       msg = 'A rejected variant must explain itself to the user' ).
+  ENDMETHOD.
+
+  METHOD given_bad_option_then_fail.
+    save_variant( EXPORTING option      = 'XX'
+                  IMPORTING has_failure = DATA(has_failure) ).
+
+    cl_abap_unit_assert=>assert_true( act = has_failure
+                                      msg = 'An operator nobody evaluates must be rejected' ).
+  ENDMETHOD.
+
+  METHOD given_bad_sign_then_fail.
+    save_variant( EXPORTING sign        = 'X'
+                  IMPORTING has_failure = DATA(has_failure) ).
+
+    cl_abap_unit_assert=>assert_true( act = has_failure
+                                      msg = 'A sign other than include and exclude must be rejected' ).
+  ENDMETHOD.
+
+  METHOD given_reversed_bt_then_fail.
+    save_variant( EXPORTING option       = 'BT'
+                            value        = '100'
+                            high_value   = '9'
+                            data_element = numeric_el
+                  IMPORTING has_failure  = DATA(has_failure) ).
+
+    cl_abap_unit_assert=>assert_true( act = has_failure
+                                      msg = 'A range that can never answer must be rejected' ).
+  ENDMETHOD.
+
+  METHOD given_no_value_then_fail.
+    save_variant( EXPORTING value       = space
+                  IMPORTING has_failure = DATA(has_failure) ).
+
+    cl_abap_unit_assert=>assert_true( act = has_failure
+                                      msg = 'A variant without a value must be rejected' ).
   ENDMETHOD.
 
   METHOD given_bad_element_then_fail.
@@ -569,12 +613,13 @@ CLASS ltc_validations IMPLEMENTATION.
 
     MODIFY ENTITIES OF zr_da_variants
            ENTITY variants
-           CREATE FIELDS ( progname parameterid value opt highvalue
+           CREATE FIELDS ( progname parameterid value sign opt highvalue
                            dataelement mappingvalue mappingdataelement )
            WITH VALUE #( ( %cid               = 'C1'
                            progname           = test_program
                            parameterid        = parameter
                            value              = value
+                           sign               = sign
                            opt                = option
                            highvalue          = high_value
                            dataelement        = data_element

@@ -20,6 +20,11 @@ CLASS lcl_variants_factory DEFINITION FINAL CREATE PRIVATE.
     CLASS-METHODS value_check
       RETURNING VALUE(result) TYPE REF TO zif_da_value_check.
 
+    "! Completeness checks the range validation runs.
+    "! @parameter result | The production check on top of the value check served here
+    CLASS-METHODS rule_check
+      RETURNING VALUE(result) TYPE REF TO zif_da_rule_check.
+
     "! Test hook. Pass an unbound reference to restore the production default.
     "! @parameter authorization | Double to serve from now on
     CLASS-METHODS inject_authorization
@@ -71,6 +76,10 @@ CLASS lcl_variants_factory IMPLEMENTATION.
     result = COND #( WHEN value_check_override IS BOUND
                      THEN value_check_override
                      ELSE NEW zcl_da_value_check( ) ).
+  ENDMETHOD.
+
+  METHOD rule_check.
+    result = NEW zcl_da_rule_check( value_check( ) ).
   ENDMETHOD.
 
   METHOD inject_authorization.
@@ -347,37 +356,47 @@ CLASS lhc_variants IMPLEMENTATION.
   METHOD checkrangeconsistency.
 
     READ ENTITIES OF zr_da_variants IN LOCAL MODE
-      ENTITY variants FIELDS ( sign opt value highvalue ) WITH CORRESPONDING #( keys )
+      ENTITY variants FIELDS ( sign opt value highvalue dataelement ) WITH CORRESPONDING #( keys )
       RESULT DATA(variants).
+
+    DATA(rule_check) = lcl_variants_factory=>rule_check( ).
 
     LOOP AT variants INTO DATA(variant).
 
+      " reset the messages of the previous run for this instance
       INSERT VALUE #( %tky        = variant-%tky
                       %state_area = state_area_range ) INTO TABLE reported-variants.
 
-      DATA(needs_high_value) = xsdbool( variant-opt = zif_da_variants=>opt_bt
-                                     OR variant-opt = zif_da_variants=>opt_nb ).
+      TRY.
+          " one implementation for both doors into the configuration table
+          rule_check->check( VALUE #( parameterid  = variant-parameterid
+                                      sign         = variant-sign
+                                      opt          = variant-opt
+                                      value        = variant-value
+                                      high_value   = variant-highvalue
+                                      data_element = variant-dataelement ) ).
 
-      IF needs_high_value = abap_true AND variant-highvalue IS INITIAL.
-        INSERT VALUE #( %tky = variant-%tky ) INTO TABLE failed-variants.
-        INSERT VALUE #( %tky               = variant-%tky
-                        %state_area        = state_area_range
-                        %element-highvalue = if_abap_behv=>mk-on
-                        %msg               = NEW zcx_da_variants( textid = zcx_da_variants=>high_value_missing
-                                                                      msgv1  = variant-opt )
-                      ) INTO TABLE reported-variants.
-        CONTINUE.
-      ENDIF.
+        CATCH zcx_da_variants INTO DATA(rule_error).
 
-      IF needs_high_value = abap_false AND variant-highvalue IS NOT INITIAL.
-        INSERT VALUE #( %tky = variant-%tky ) INTO TABLE failed-variants.
-        INSERT VALUE #( %tky               = variant-%tky
-                        %state_area        = state_area_range
-                        %element-highvalue = if_abap_behv=>mk-on
-                        %msg               = NEW zcx_da_variants( textid = zcx_da_variants=>high_value_not_allowed
-                                                                      msgv1  = variant-opt )
-                      ) INTO TABLE reported-variants.
-      ENDIF.
+          DATA(cause) = rule_error->if_t100_message~t100key-msgno.
+
+          INSERT VALUE #( %tky = variant-%tky ) INTO TABLE failed-variants.
+
+          INSERT VALUE #( %tky        = variant-%tky
+                          %state_area = state_area_range
+                          %element-sign      = COND #( WHEN cause = zcx_da_variants=>unknown_sign-msgno
+                                                       THEN if_abap_behv=>mk-on )
+                          %element-opt       = COND #( WHEN cause = zcx_da_variants=>unknown_option-msgno
+                                                       THEN if_abap_behv=>mk-on )
+                          %element-value     = COND #( WHEN cause = zcx_da_variants=>value_missing-msgno
+                                                       THEN if_abap_behv=>mk-on )
+                          %element-highvalue = COND #( WHEN cause = zcx_da_variants=>high_value_missing-msgno
+                                                         OR cause = zcx_da_variants=>high_value_not_allowed-msgno
+                                                         OR cause = zcx_da_variants=>bounds_reversed-msgno
+                                                       THEN if_abap_behv=>mk-on )
+                          %msg        = rule_error
+                        ) INTO TABLE reported-variants.
+      ENDTRY.
 
     ENDLOOP.
 

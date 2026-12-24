@@ -1,10 +1,10 @@
 "! <p class="shorttext synchronized" lang="EN">Dynamic assignment variants</p>
 "! Default implementation of {@link ZIF_DA_VARIANTS}: the facade consumers hold.
 "! <p>Reading and writing goes through {@link ZIF_DA_REPOSITORY}, type checks
-"! through {@link ZIF_DA_VALUE_CHECK}, rule evaluation through
-"! {@link ZIF_DA_RULE_MATCHER} and user and clock through
-"! {@link ZIF_DA_SYSTEM_CONTEXT}. Every collaborator can be injected; without
-"! arguments the production set on {@link ZTDA_VARIANTS} is used.</p>
+"! through {@link ZIF_DA_VALUE_CHECK}, completeness checks through
+"! {@link ZIF_DA_RULE_CHECK}, rule evaluation through {@link ZIF_DA_RULE_MATCHER}
+"! and user and clock through {@link ZIF_DA_SYSTEM_CONTEXT}. Every collaborator can
+"! be injected; without arguments the production set on {@link ZTDA_VARIANTS} is used.</p>
 CLASS zcl_da_variants DEFINITION
   PUBLIC
   FINAL
@@ -56,6 +56,7 @@ CLASS zcl_da_variants DEFINITION
     "! @parameter value_check     | Type checks, defaults to {@link ZCL_DA_VALUE_CHECK}
     "! @parameter rule_matcher    | Rule evaluation, defaults to {@link ZCL_DA_RULE_MATCHER}
     "! @parameter system_context  | User and clock, defaults to the running session
+    "! @parameter rule_check      | Completeness checks, defaults to {@link ZCL_DA_RULE_CHECK}
     "! @raising   zcx_da_variants | Table is unknown or outside the allowed packages
     METHODS constructor
       IMPORTING table_name     TYPE ty_tabname OPTIONAL
@@ -64,6 +65,7 @@ CLASS zcl_da_variants DEFINITION
                 value_check    TYPE REF TO zif_da_value_check    OPTIONAL
                 rule_matcher   TYPE REF TO zif_da_rule_matcher   OPTIONAL
                 system_context TYPE REF TO zif_da_system_context OPTIONAL
+                rule_check     TYPE REF TO zif_da_rule_check     OPTIONAL
       RAISING   zcx_da_variants.
 
   PRIVATE SECTION.
@@ -88,6 +90,7 @@ CLASS zcl_da_variants DEFINITION
     DATA value_check    TYPE REF TO zif_da_value_check.
     DATA rule_matcher   TYPE REF TO zif_da_rule_matcher.
     DATA system_context TYPE REF TO zif_da_system_context.
+    DATA rule_check     TYPE REF TO zif_da_rule_check.
 
     "! Normalises the program scope the caller passed.
     "! @parameter program_name | Program name, may be initial
@@ -181,66 +184,26 @@ CLASS zcl_da_variants DEFINITION
       RAISING  zcx_da_variants.
 
     "! Validates the parts of a variant that the database cannot enforce.
-    "! <p>Enforces exactly the rules the Fiori application enforces, so that both
-    "! doors into the configuration table accept the same rows.</p>
-    "! @parameter parameter_id         | Parameter the row belongs to
-    "! @parameter field_value          | Value, or lower bound of a range line
-    "! @parameter data_element         | Data element of the value, may be initial
-    "! @parameter mapping_field_value  | Value the variant maps to, may be initial
-    "! @parameter mapping_data_element | Data element of the mapping value, may be initial
-    "! @parameter option               | Comparison operator of the range line
-    "! @parameter high_value           | Upper bound of the range line
-    "! @raising   zcx_da_variants      | The row would not be accepted by the application
-    METHODS validate_input
-      IMPORTING parameter_id         TYPE ty_parameterid
-                field_value          TYPE ty_value
-                data_element         TYPE ty_data_el
-                mapping_field_value  TYPE ty_value
-                mapping_data_element TYPE ty_data_el
-                option               TYPE ty_opt
-                high_value           TYPE ty_value
-      RAISING   zcx_da_variants.
-
-    "! Rejects a row whose values would not survive their configured types.
-    "! @parameter field_value          | Value, or lower bound of a range line
-    "! @parameter high_value           | Upper bound, stored in the same type
-    "! @parameter data_element         | Data element of both bounds, may be initial
-    "! @parameter mapping_field_value  | Value the variant maps to, may be initial
-    "! @parameter mapping_data_element | Data element of the mapping value, may be initial
-    "! @raising   zcx_da_variants      | A value does not fit its data element
-    METHODS validate_values
-      IMPORTING field_value          TYPE ty_value
-                high_value           TYPE ty_value
-                data_element         TYPE ty_data_el
-                mapping_field_value  TYPE ty_value
-                mapping_data_element TYPE ty_data_el
-      RAISING   zcx_da_variants.
-
-    "! Rejects a row that misses a field the behaviour definition declares mandatory.
-    "! @parameter parameter_id    | Parameter the row belongs to
-    "! @parameter field_value     | Value, or lower bound of a range line
-    "! @raising   zcx_da_variants | Parameter or value is initial
-    METHODS validate_mandatory
-      IMPORTING parameter_id TYPE ty_parameterid
-                field_value  TYPE ty_value
+    "! <p>Asks exactly the checks the Fiori application asks, so that both doors into
+    "! the configuration table accept the same rows.</p>
+    "! @parameter row             | Row about to be written, sign and option already filled
+    "! @raising   zcx_da_variants | The row would not be accepted by the application
+    METHODS validate_row
+      IMPORTING row TYPE ty_variant
       RAISING   zcx_da_variants.
 
     "! Rejects a row whose configured types cannot be resolved.
-    "! @parameter data_element         | Data element of the value, may be initial
-    "! @parameter mapping_data_element | Data element of the mapping value, may be initial
-    "! @raising   zcx_da_variants      | A data element is unknown or not elementary
+    "! @parameter row             | Row about to be written
+    "! @raising   zcx_da_variants | A data element is unknown or not elementary
     METHODS validate_data_elements
-      IMPORTING data_element         TYPE ty_data_el
-                mapping_data_element TYPE ty_data_el
+      IMPORTING row TYPE ty_variant
       RAISING   zcx_da_variants.
 
-    "! Rejects a range line whose bounds do not match its comparison operator.
-    "! @parameter option          | Comparison operator of the range line
-    "! @parameter high_value      | Upper bound of the range line
-    "! @raising   zcx_da_variants | A bound is missing, or one is given where none belongs
-    METHODS validate_range
-      IMPORTING option     TYPE ty_opt
-                high_value TYPE ty_value
+    "! Rejects a row whose values would not survive their configured types.
+    "! @parameter row             | Row about to be written
+    "! @raising   zcx_da_variants | A value does not fit its data element
+    METHODS validate_values
+      IMPORTING row TYPE ty_variant
       RAISING   zcx_da_variants.
 
     "! Fills the administrative fields and the generated description.
@@ -289,6 +252,9 @@ CLASS zcl_da_variants IMPLEMENTATION.
     me->system_context = COND #( WHEN system_context IS BOUND
                                  THEN system_context
                                  ELSE NEW zcl_da_system_context( ) ).
+    me->rule_check     = COND #( WHEN rule_check IS BOUND
+                                 THEN rule_check
+                                 ELSE NEW zcl_da_rule_check( me->value_check ) ).
 
   ENDMETHOD.
 
@@ -354,14 +320,6 @@ CLASS zcl_da_variants IMPLEMENTATION.
     DATA(variant_sign)   = COND ty_sign( WHEN sign   IS NOT INITIAL THEN sign   ELSE sign_include ).
     DATA(variant_option) = COND ty_opt(  WHEN option IS NOT INITIAL THEN option ELSE opt_eq ).
 
-    validate_input( parameter_id         = parameter
-                    field_value          = field_value
-                    data_element         = element
-                    mapping_field_value  = mapping_field_value
-                    mapping_data_element = mapping_element
-                    option               = variant_option
-                    high_value           = high_value ).
-
     DATA(row) = VALUE ty_variant(
         progname        = program
         parameterid     = parameter
@@ -375,6 +333,8 @@ CLASS zcl_da_variants IMPLEMENTATION.
         mapping_value   = mapping_field_value
         mapping_data_el = mapping_element
         description     = description ).
+
+    validate_row( row ).
 
     IF counter IS INITIAL.
       " append - the counter is allocated here and the row is only ever inserted
@@ -395,6 +355,10 @@ CLASS zcl_da_variants IMPLEMENTATION.
 
   METHOD zif_da_variants~map_value.
 
+    " a caller that maps in place passes one variable for input and for mapping_value,
+    " clearing the result would clear the value to classify with it
+    DATA(input_value) = input.
+
     CLEAR: mapping_value, matched.
 
     DATA(parameter) = CONV ty_parameterid( to_upper( parameter_id ) ).
@@ -411,7 +375,7 @@ CLASS zcl_da_variants IMPLEMENTATION.
     LOOP AT variants INTO DATA(variant).
 
       IF rule_matcher->accepts( variant = variant
-                                input   = input
+                                input   = input_value
                                 element = element ) = abap_false.
         CONTINUE.
       ENDIF.
@@ -677,22 +641,30 @@ CLASS zcl_da_variants IMPLEMENTATION.
   ENDMETHOD.
 
 
-  METHOD validate_input.
+  METHOD validate_row.
 
-    validate_mandatory( parameter_id = parameter_id
-                        field_value  = field_value ).
+    rule_check->check( row ).
 
-    validate_data_elements( data_element         = data_element
-                            mapping_data_element = mapping_data_element ).
+    validate_data_elements( row ).
 
-    validate_range( option     = option
-                    high_value = high_value ).
+    validate_values( row ).
 
-    validate_values( field_value          = field_value
-                     high_value           = high_value
-                     data_element         = data_element
-                     mapping_field_value  = mapping_field_value
-                     mapping_data_element = mapping_data_element ).
+  ENDMETHOD.
+
+
+  METHOD validate_data_elements.
+
+    IF row-data_element IS NOT INITIAL
+       AND value_check->data_element_exists( row-data_element ) = abap_false.
+      RAISE EXCEPTION NEW zcx_da_variants( textid = zcx_da_variants=>invalid_data_element
+                                           msgv1  = row-data_element ).
+    ENDIF.
+
+    IF row-mapping_data_el IS NOT INITIAL
+       AND value_check->data_element_exists( row-mapping_data_el ) = abap_false.
+      RAISE EXCEPTION NEW zcx_da_variants( textid = zcx_da_variants=>invalid_mapping_element
+                                           msgv1  = row-mapping_data_el ).
+    ENDIF.
 
   ENDMETHOD.
 
@@ -700,62 +672,14 @@ CLASS zcl_da_variants IMPLEMENTATION.
   METHOD validate_values.
 
     " both bounds live in the same column and therefore in the same type
-    value_check->check_value( value        = field_value
-                              data_element = data_element ).
+    value_check->check_value( value        = row-value
+                              data_element = row-data_element ).
 
-    value_check->check_value( value        = high_value
-                              data_element = data_element ).
+    value_check->check_value( value        = row-high_value
+                              data_element = row-data_element ).
 
-    value_check->check_value( value        = mapping_field_value
-                              data_element = mapping_data_element ).
-
-  ENDMETHOD.
-
-
-  METHOD validate_mandatory.
-
-    IF parameter_id IS INITIAL.
-      RAISE EXCEPTION NEW zcx_da_variants( textid = zcx_da_variants=>parameter_missing ).
-    ENDIF.
-
-    IF field_value IS INITIAL.
-      RAISE EXCEPTION NEW zcx_da_variants( textid = zcx_da_variants=>value_missing
-                                           msgv1  = parameter_id ).
-    ENDIF.
-
-  ENDMETHOD.
-
-
-  METHOD validate_data_elements.
-
-    IF data_element IS NOT INITIAL AND value_check->data_element_exists( data_element ) = abap_false.
-      RAISE EXCEPTION NEW zcx_da_variants( textid = zcx_da_variants=>invalid_data_element
-                                           msgv1  = data_element ).
-    ENDIF.
-
-    IF mapping_data_element IS NOT INITIAL
-       AND value_check->data_element_exists( mapping_data_element ) = abap_false.
-      RAISE EXCEPTION NEW zcx_da_variants( textid = zcx_da_variants=>invalid_mapping_element
-                                           msgv1  = mapping_data_element ).
-    ENDIF.
-
-  ENDMETHOD.
-
-
-  METHOD validate_range.
-
-    DATA(takes_high_value) = xsdbool( option = opt_bt OR option = opt_nb ).
-
-    IF takes_high_value = abap_true AND high_value IS INITIAL.
-      RAISE EXCEPTION NEW zcx_da_variants( textid = zcx_da_variants=>high_value_missing
-                                           msgv1  = option ).
-    ENDIF.
-
-    " the Fiori application rejects this too, an upper bound has no meaning here
-    IF takes_high_value = abap_false AND high_value IS NOT INITIAL.
-      RAISE EXCEPTION NEW zcx_da_variants( textid = zcx_da_variants=>high_value_not_allowed
-                                           msgv1  = option ).
-    ENDIF.
+    value_check->check_value( value        = row-mapping_value
+                              data_element = row-mapping_data_el ).
 
   ENDMETHOD.
 

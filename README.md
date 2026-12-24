@@ -44,6 +44,8 @@ The repository was created by [George Drakos](https://www.linkedin.com/in/george
 * **Zero Hardcoding:** Keep your business logic clean. No more `IF bukrs = '1000'` or hardcoded configuration IDs.
 * **Hot-Swap Parameters:** Change program behaviour, inclusion/exclusion rules and value mappings in
   Production without a Transport Request.
+* **Buffered:** The configuration table is buffered on the application server, so reading the same
+  parameter again does not go to the database.
 * **RTTS:** Builds single values, range tables (ready for `SELECT ... IN`) and mapping tables at runtime.
   Every value is converted into the type of the caller's own variable.
 * **Classification, not only lookup:** `map_value` runs the configured rules against one value and
@@ -56,10 +58,11 @@ The repository was created by [George Drakos](https://www.linkedin.com/in/george
 * **Testable by design:** Every collaborator sits behind an interface and is injected through the
   constructor, so consumers mock the framework and the framework mocks the system. No test depends on
   the user, the clock, the PFCG roles or the data of the system it runs on.
-* **Unit Tested:** 146 ABAP Unit tests across fourteen test classes, on the OSQL Test Double
-  Framework and `cl_abap_testdouble`. The same tests run off-stack on every push and pull request,
+* **Unit Tested:** 210 ABAP Unit tests across sixteen test classes, on the OSQL Test Double
+  Framework and `cl_abap_testdouble`. 161 of them also run off-stack on every push and pull request,
   transpiled to JavaScript by the [abaplint transpiler](https://github.com/abaplint/transpiler)
-  against an in-memory SQLite database — no ABAP system needed for CI.
+  against an in-memory SQLite database — no ABAP system needed for CI. The other 49 cover the
+  behavior pool and the value help providers and run in ADT.
 * **Fiori Elements App** built with RAP: validations, defaults, draft handling, optimistic locking and
   authorization checks.
 * **Clean:** abaplint with an extended Clean ABAP rule set runs on every push and pull request.
@@ -199,16 +202,18 @@ ENDTRY.
 > **Seed data is idempotent.** Passing an existing `counter` replaces that row instead of appending
 > a new one, so a load script can run twice without duplicating configuration.
 
-`set_variant` rejects anything the framework would not be able to read back: a missing `Parameterid`
-or `Value`, an unknown or non-elementary data element, `BT` or `NB` without an upper bound, and an
-upper bound on any other operator. The Fiori application enforces the same rules through the same
-code, so both doors accept exactly the same rows.
+`set_variant` rejects anything the framework would not be able to read back or evaluate: a missing
+`Parameterid` or `Value`, an unknown sign or operator, an unknown or non-elementary data element,
+`BT` or `NB` without an upper bound or with bounds in the wrong order, and an upper bound on any other
+operator. The Fiori application enforces the same rules through the same code, so both doors accept
+exactly the same rows.
 
 > **The value has to fit its data element.** `1000` configured against a one character element would
 > come back as `1`, and `ABC` against a `NUMC` element would come back as zeros. Both are refused on
 > write. The check knows what each type loses in silence: `CHAR` truncates on the right, `NUMC` keeps
-> only the digits, and a date field is character like, so `20240230` would be copied straight in as a
-> day that does not exist. Leading zeros that `NUMC` adds by itself are not a loss and stay accepted.
+> only the digits, `RAW` turns text into zeros, integers and decimals round what they have no place
+> for, and date and time fields are character like, so `20240230` would be copied straight in as a day
+> that does not exist. Zeros that `NUMC` or `RAW` add by themselves are not a loss and stay accepted.
 
 > **Appending never overwrites.** Without a `counter` the row is inserted, never replaced. If another
 > LUW takes the number in between, the next one is allocated and the insert is repeated. An exhausted
@@ -308,7 +313,11 @@ punched into a range that maps as a whole.
 > compare character wise, wildcards included.
 
 > **A value that no rule covers is not an error.** `matched` comes back `abap_false` and
-> `mapping_value` stays initial. Only an unknown parameter raises.
+> `mapping_value` stays initial. An unknown parameter raises, and so does an input its data element
+> cannot hold: truncated to one character, `INVALID` would match the rule for `I`. Patterns do not
+> convert the input and never raise for it.
+
+> **Mapping in place works.** Pass one variable for `input` and for `mapping_value` to translate it.
 
 ### Injecting your own configuration table
 
@@ -344,13 +353,15 @@ ZIF_DA_VARIANTS ──── ZCL_DA_VARIANTS (facade)
                         │
                         ├── ZIF_DA_REPOSITORY ──── ZCL_DA_REPOSITORY      every database access
                         ├── ZIF_DA_VALUE_CHECK ─── ZCL_DA_VALUE_CHECK     RTTS type checks
-                        ├── ZIF_DA_RULE_MATCHER ── ZCL_DA_RULE_MATCHER    sign / option / bounds
+                        ├── ZIF_DA_RULE_CHECK ──── ZCL_DA_RULE_CHECK      sign / option / bounds on write
+                        ├── ZIF_DA_RULE_MATCHER ── ZCL_DA_RULE_MATCHER    evaluation of one rule
                         └── ZIF_DA_SYSTEM_CONTEXT  ZCL_DA_SYSTEM_CONTEXT  user and clock
 
 ZR_DA_VARIANTS (RAP root) ── ZBP_R_DA_VARIANTS
                                 │  lcl_variants_factory (composition root, inject_* hooks)
                                 ├── ZIF_DA_AUTHORIZATION ── ZCL_DA_AUTHORIZATION   AUTHORITY-CHECK ZDA_VAR
                                 ├── ZIF_DA_REPOSITORY                             early numbering
+                                ├── ZIF_DA_RULE_CHECK                             validations
                                 └── ZIF_DA_VALUE_CHECK                            validations
 
 ZC_DA_VARIANTS (projection) ── ZUI_DA_VARIANTS ── ZUI_DA_VARIANTS_O4 (OData V4, UI)
@@ -383,6 +394,14 @@ same variables the API caller would see.
 `ZTDA_VARIANTS` has delivery class `C` and restricted data maintenance. Administrative fields are
 filled by the RAP framework and by `set_variant`.
 
+The table is buffered generically by client, `PROGNAME` and `PARAMETERID`. The first `get_variant` or
+`map_value` of a parameter loads its rows into the table buffer of the application server, the next
+ones are answered from there. SAP keeps the buffer in step with every change made through ABAP SQL,
+including those of the Fiori application: at once on the application server where the change was
+made, and on the others with the next buffer synchronisation (profile parameter `rdisp/bufreftime`,
+two minutes unless your system says otherwise). Numbering and replacing read the database itself. A
+table of your own is buffered the way you define it.
+
 ## Messages
 
 All messages come from the message class `ZDA` and are translatable as one unit. The constants of
@@ -402,6 +421,8 @@ CATCH zcx_da_variants INTO DATA(error).
 | 011 / 024 | `table_not_allowed` / `packages_missing` | The injected table is refused |
 | 012 / 014 | `inconsistent_elements` / `inconsistent_mapping_elements` | Rows of one parameter disagree on their type |
 | 013 / 019 | `high_value_missing` / `high_value_not_allowed` | The upper bound does not match the operator |
+| 025 / 026 | `unknown_sign` / `unknown_option` | The sign or the operator does not exist |
+| 027 | `bounds_reversed` | The lower bound of `BT` or `NB` is greater than the upper bound |
 | 015 / 016 | `counter_exhausted` / `counter_not_secured` | No free counter |
 | 017 / 018 | `parameter_missing` / `value_missing` | A mandatory field is blank |
 | 020 – 023 | `value_not_convertible`, `value_does_not_fit`, `invalid_date`, `invalid_time` | The value would not survive its type |
@@ -413,7 +434,7 @@ CATCH zcx_da_variants INTO DATA(error).
 ADT: right click the package -> Run As -> ABAP Unit Test   (Ctrl+Shift+F10)
 ```
 
-146 tests across fourteen test classes. None of them touches real data, the real user, the real
+210 tests across sixteen test classes. None of them touches real data, the real user, the real
 clock or the real authorizations:
 
 | Test class | Covers |
@@ -421,11 +442,13 @@ clock or the real authorizations:
 | `ltc_variants` | Ranges, value tables, mapping tables, normalisation, validation, stamping, the constructor |
 | `ltc_defects` | Regressions for the defects closed in 2.1.0 |
 | `ltc_value_types` | The type check that runs before a value is written |
-| `ltc_mapping` | `map_value`, every operator, exclusion and rule order |
+| `ltc_mapping` | `map_value`: typing, exclusion, rule order, mapping in place |
 | `ltc_delete` | `delete_variant`, single rows and whole parameters |
 | `ltc_exception` | T100 text, severity, chaining and variable length of `ZCX_DA_VARIANTS` |
 | `ltc_repository` | Active rows, draft counters, bulk counter reads, taken keys, delete counts |
-| `ltc_rule_matcher` | Typed comparison, patterns, `NB`, unknown operators, overflowing input |
+| `ltc_rule_matcher` | Every operator below, at and above its bounds, patterns, input its type cannot hold |
+| `ltc_rule_check` | Mandatory fields, signs, operators, missing, superfluous and reversed bounds |
+| `ltc_value_check` | Limits of dates and times, leap years, truncation, rounding, byte types |
 | `ltc_numbering` | Early numbering, pending drafts and the exhausted key range |
 | `ltc_defaults` | The determination that fills `IsActive`, `Sign` and `Opt` |
 | `ltc_validations` | All three save-time validations, triggered through a real save |
@@ -443,8 +466,9 @@ npm run check   # both
 ```
 
 The same two jobs run on every push and pull request through `.github/workflows/ci.yml`.
-A handful of tests need the real system (package check, `CONV #` into a generic parameter) and
-run only in ADT; they are listed with a reason under `options.skip` in `abap_transpile.json`.
+The behavior pool (`ltc_numbering`, `ltc_defaults`, `ltc_validations`, `ltc_authorizations`) and the
+value help providers (`ltc_option_vh`, `ltc_sign_vh`) need the RAP runtime and run only in ADT; the
+`input_filter` in `abap_transpile.json` names what runs off-stack.
 
 ## Known limitations
 
@@ -455,6 +479,11 @@ run only in ADT; they are listed with a reason under `options.skip` in `abap_tra
   restricted, but a report writing the table directly still gets past every check.
 * **Message variables hold 50 characters.** A cause text longer than that is cut in the message; the
   full text stays available in `error->previous`.
+* **Other application servers see a change with a delay.** Until their table buffer is synchronised
+  they answer with the previous rows, see [The configuration table](#the-configuration-table).
+* **Rows of one parameter are compared with each other on read, not on write.** A row whose data
+  element differs from its siblings is stored, and the next read of the parameter raises message 012
+  or 014 until one of them is corrected.
 
 ## Contributing
 

@@ -237,6 +237,36 @@ CLASS zcx_da_variants DEFINITION
         attr4 TYPE scx_attrname VALUE 'IF_T100_DYN_MSG~MSGV4',
       END OF packages_missing.
 
+    CONSTANTS:
+      BEGIN OF unknown_sign,
+        msgid TYPE symsgid      VALUE message_class,
+        msgno TYPE symsgno      VALUE '025',
+        attr1 TYPE scx_attrname VALUE 'IF_T100_DYN_MSG~MSGV1',
+        attr2 TYPE scx_attrname VALUE 'IF_T100_DYN_MSG~MSGV2',
+        attr3 TYPE scx_attrname VALUE 'IF_T100_DYN_MSG~MSGV3',
+        attr4 TYPE scx_attrname VALUE 'IF_T100_DYN_MSG~MSGV4',
+      END OF unknown_sign.
+
+    CONSTANTS:
+      BEGIN OF unknown_option,
+        msgid TYPE symsgid      VALUE message_class,
+        msgno TYPE symsgno      VALUE '026',
+        attr1 TYPE scx_attrname VALUE 'IF_T100_DYN_MSG~MSGV1',
+        attr2 TYPE scx_attrname VALUE 'IF_T100_DYN_MSG~MSGV2',
+        attr3 TYPE scx_attrname VALUE 'IF_T100_DYN_MSG~MSGV3',
+        attr4 TYPE scx_attrname VALUE 'IF_T100_DYN_MSG~MSGV4',
+      END OF unknown_option.
+
+    CONSTANTS:
+      BEGIN OF bounds_reversed,
+        msgid TYPE symsgid      VALUE message_class,
+        msgno TYPE symsgno      VALUE '027',
+        attr1 TYPE scx_attrname VALUE 'IF_T100_DYN_MSG~MSGV1',
+        attr2 TYPE scx_attrname VALUE 'IF_T100_DYN_MSG~MSGV2',
+        attr3 TYPE scx_attrname VALUE 'IF_T100_DYN_MSG~MSGV3',
+        attr4 TYPE scx_attrname VALUE 'IF_T100_DYN_MSG~MSGV4',
+      END OF bounds_reversed.
+
     "! Creates the exception for one T100 message of the class ZDA.
     "! <p>The message variables are converted to the 50 characters a message
     "! variable holds; longer texts are cut, which is the T100 contract.</p>
