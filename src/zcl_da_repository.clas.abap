@@ -4,6 +4,10 @@
 "! <p>Reading and writing a table whose name arrives at runtime is dynamic SQL by
 "! definition; the name is therefore validated once in the constructor and never
 "! taken from anywhere else.</p>
+"! <p>The shipped table is buffered on the application server by program and parameter.
+"! Reading the active variants of a parameter is written to be served from that buffer;
+"! every read that prepares a write bypasses it, because the buffer of another
+"! application server may be behind.</p>
 CLASS zcl_da_repository DEFINITION
   PUBLIC
   FINAL
@@ -118,13 +122,15 @@ CLASS zcl_da_repository IMPLEMENTATION.
           WHERE progname    = @program_name
             AND parameterid = @parameter_id
             AND is_active   = @abap_true
-          ORDER BY counter
           INTO CORRESPONDING FIELDS OF TABLE @result.
 
       CATCH cx_sy_dynamic_osql_semantics cx_sy_dynamic_osql_syntax INTO DATA(sql_error).
         RAISE EXCEPTION wrapped( textid    = zcx_da_variants=>database_error
                                  sql_error = sql_error ).
     ENDTRY.
+
+    " sorted here and not by an ORDER BY counter, which the table buffer cannot serve
+    SORT result BY counter.
 
   ENDMETHOD.
 
@@ -146,13 +152,15 @@ CLASS zcl_da_repository IMPLEMENTATION.
                                                  ( sign = range_include option = range_equal low = key-parameterid ) ).
 
     TRY.
-        " a dynamic FROM rules out inline declarations, hence the typed tables above
+        " a dynamic FROM rules out inline declarations, hence the typed tables above. A counter
+        " numbered from a buffer that is behind would be taken already, on every retry.
         SELECT FROM (configuration_table)
           FIELDS progname, parameterid, MAX( counter ) AS counter
           WHERE progname    IN @programs
             AND parameterid IN @parameters
           GROUP BY progname, parameterid
-          INTO TABLE @active_counters.
+          INTO TABLE @active_counters
+          BYPASSING BUFFER.
 
       CATCH cx_sy_dynamic_osql_semantics cx_sy_dynamic_osql_syntax INTO DATA(sql_error).
         RAISE EXCEPTION wrapped( textid    = zcx_da_variants=>database_error
@@ -200,19 +208,24 @@ CLASS zcl_da_repository IMPLEMENTATION.
 
   METHOD zif_da_repository~read_creation_info.
 
+    DATA creation_infos TYPE STANDARD TABLE OF zif_da_repository=>ty_creation_info WITH EMPTY KEY.
+
     TRY.
-        SELECT SINGLE
-          FROM (configuration_table)
+        " a row the buffer does not know yet would lose its creator when it is replaced
+        SELECT FROM (configuration_table)
           FIELDS created_by, created_at
           WHERE progname    = @row-progname
             AND parameterid = @row-parameterid
             AND counter     = @row-counter
-          INTO @result.
+          INTO TABLE @creation_infos
+          BYPASSING BUFFER.
 
       CATCH cx_sy_dynamic_osql_semantics cx_sy_dynamic_osql_syntax INTO DATA(sql_error).
         RAISE EXCEPTION wrapped( textid    = zcx_da_variants=>database_error
                                  sql_error = sql_error ).
     ENDTRY.
+
+    result = VALUE #( creation_infos[ 1 ] OPTIONAL ).
 
   ENDMETHOD.
 

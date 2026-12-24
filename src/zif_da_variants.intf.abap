@@ -53,6 +53,8 @@ INTERFACE zif_da_variants
   "! <p>Only the targets the caller actually supplies are computed. Every value is
   "! written into the caller's own variable, so a <em>RANGE OF matnr</em> comes back
   "! as a real MATNR range with both bounds converted by the DDIC type.</p>
+  "! <p>The shipped table is buffered. A change made on another application server is seen
+  "! after the next buffer synchronisation, one made on this server immediately.</p>
   "!
   "! @parameter parameter_id        | Parameter to read, case insensitive
   "! @parameter program_name        | Program scope, defaults to <em>GLOBAL</em>

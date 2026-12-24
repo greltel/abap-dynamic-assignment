@@ -25,6 +25,7 @@ INTERFACE zif_da_repository
   TYPES ty_counter_keys  TYPE STANDARD TABLE OF ty_last_counter WITH EMPTY KEY.
 
   "! Reads all active variants of one parameter, ordered by counter.
+  "! <p>May be served from the table buffer of the application server.</p>
   "! @parameter program_name    | Program scope
   "! @parameter parameter_id    | Parameter to read
   "! @parameter result          | Active variants, may be empty
@@ -36,6 +37,7 @@ INTERFACE zif_da_repository
     RAISING   zcx_da_variants.
 
   "! Reads the highest counter in use for every key, active rows and pending drafts alike.
+  "! <p>Always reads the database, the next counter is derived from the answer.</p>
   "! @parameter keys            | Program and parameter of every key to inspect
   "! @parameter result          | Highest counter per key, absent when nothing is stored
   "! @raising   zcx_da_variants | The configuration table could not be read
@@ -45,6 +47,7 @@ INTERFACE zif_da_repository
     RAISING   zcx_da_variants.
 
   "! Reads the creation stamp of a stored row.
+  "! <p>Always reads the database, the stamp is written back with the replaced row.</p>
   "! @parameter row             | Variant row carrying the key to look up
   "! @parameter result          | Stored creation stamp, initial when the row is new
   "! @raising   zcx_da_variants | The configuration table could not be read
