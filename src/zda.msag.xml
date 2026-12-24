@@ -146,6 +146,24 @@
      <MSGNR>024</MSGNR>
      <TEXT>A non-default configuration table needs an allowed package list</TEXT>
     </T100>
+    <T100>
+     <SPRSL>E</SPRSL>
+     <ARBGB>ZDA</ARBGB>
+     <MSGNR>025</MSGNR>
+     <TEXT>Unknown sign &amp;1, use I or E</TEXT>
+    </T100>
+    <T100>
+     <SPRSL>E</SPRSL>
+     <ARBGB>ZDA</ARBGB>
+     <MSGNR>026</MSGNR>
+     <TEXT>Unknown option &amp;1, use EQ, NE, BT, NB, CP, NP, LT, LE, GT or GE</TEXT>
+    </T100>
+    <T100>
+     <SPRSL>E</SPRSL>
+     <ARBGB>ZDA</ARBGB>
+     <MSGNR>027</MSGNR>
+     <TEXT>Lower bound is greater than the upper bound of option &amp;1</TEXT>
+    </T100>
    </T100>
   </asx:values>
  </asx:abap>

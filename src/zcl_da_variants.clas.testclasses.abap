@@ -200,6 +200,8 @@ CLASS ltc_variants DEFINITION FINAL FOR TESTING
     METHODS given_bt_no_high_then_error   FOR TESTING.
     "! NB without an upper bound must be rejected.
     METHODS given_nb_no_high_then_error   FOR TESTING.
+    "! An operator nobody evaluates must not reach the table.
+    METHODS given_bad_option_then_error   FOR TESTING.
 
     " ----- conversion and tolerance paths ---------------------------------
     "! A value that does not fit the configured numeric type must be reported.
@@ -1118,6 +1120,26 @@ CLASS ltc_variants IMPLEMENTATION.
 
       CATCH zcx_da_variants.
         " then - expected
+    ENDTRY.
+
+  ENDMETHOD.
+
+
+  METHOD given_bad_option_then_error.
+
+    TRY.
+        cut->set_variant( parameter_id = test_parameter
+                          program_name = test_program
+                          field_value  = '1000'
+                          option       = 'XX' ).
+
+        cl_abap_unit_assert=>fail( msg = 'An unknown operator must be rejected on write' ).
+
+      CATCH zcx_da_variants INTO DATA(error).
+        cl_abap_unit_assert=>assert_equals(
+            exp = zcx_da_variants=>unknown_option-msgno
+            act = error->if_t100_message~t100key-msgno
+            msg = `The operator must be named as the cause` ).
     ENDTRY.
 
   ENDMETHOD.

@@ -28,7 +28,7 @@ early numbering
 
   validation checkRangeConsistency on save
   { create; update;
-    field Sign, Opt, Value, HighValue; }
+    field Sign, Opt, Value, HighValue, DataElement; }
 
   validation checkValueTypes on save
   { create; update;

@@ -9,6 +9,7 @@
     "zif_da_variants.intf",
     "zif_da_repository.intf",
     "zif_da_value_check.intf",
+    "zif_da_rule_check.intf",
     "zif_da_rule_matcher.intf",
     "zif_da_system_context.intf",
     "zif_da_authorization.intf",
@@ -16,6 +17,7 @@
     "zcl_da_variants.clas",
     "zcl_da_repository.clas",
     "zcl_da_value_check.clas",
+    "zcl_da_rule_check.clas",
     "zcl_da_rule_matcher.clas",
     "zcl_da_system_context.clas",
     "zcl_da_authorization.clas"
