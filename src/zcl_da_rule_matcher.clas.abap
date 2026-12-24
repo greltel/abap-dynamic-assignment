@@ -20,12 +20,12 @@ CLASS zcl_da_rule_matcher DEFINITION
 
     DATA value_check TYPE REF TO zif_da_value_check.
 
-    "! Compares input and lower bound in the configured type.
+    "! Compares input and bounds in the configured type.
     "! @parameter variant         | Rule to evaluate
     "! @parameter input           | Value to classify
     "! @parameter element         | Type the comparison runs in
     "! @parameter result          | <em>abap_true</em> when the rule answers
-    "! @raising   zcx_da_variants | A bound or the input does not convert
+    "! @raising   zcx_da_variants | The type cannot hold the input, or a bound does not convert
     METHODS accepts_typed
       IMPORTING variant       TYPE zif_da_variants=>ty_variant
                 input         TYPE zif_da_variants=>ty_value
@@ -64,14 +64,17 @@ CLASS zcl_da_rule_matcher IMPLEMENTATION.
 
   METHOD zif_da_rule_matcher~accepts.
 
-    " a pattern is character matching and stays on the stored strings
+    " a pattern is character matching and stays on the stored strings. Trailing blanks of the
+    " left operand count for CP and NP, a string holds the value without the padding of its field.
+    DATA(text) = CONV string( input ).
+
     IF variant-opt = zif_da_variants=>opt_cp.
-      result = xsdbool( input CP variant-value ).
+      result = xsdbool( text CP variant-value ).
       RETURN.
     ENDIF.
 
     IF variant-opt = zif_da_variants=>opt_np.
-      result = xsdbool( input NP variant-value ).
+      result = xsdbool( text NP variant-value ).
       RETURN.
     ENDIF.
 
@@ -83,6 +86,10 @@ CLASS zcl_da_rule_matcher IMPLEMENTATION.
 
 
   METHOD accepts_typed.
+
+    " what the type would truncate, filter or round must not match the rule for the rest of it
+    value_check->check_value( value        = input
+                              data_element = variant-data_element ).
 
     IF variant-opt = zif_da_variants=>opt_bt OR variant-opt = zif_da_variants=>opt_nb.
       result = accepts_bounds( variant = variant

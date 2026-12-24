@@ -24,12 +24,23 @@ CLASS zcl_da_value_check DEFINITION
     CONSTANTS max_minute  TYPE i VALUE 59.
     CONSTANTS max_second  TYPE i VALUE 59.
 
-    "! Rejects a value that a character like type would truncate or filter.
+    "! Rejects a value that a character like or byte like type would truncate or filter.
     "! @parameter value           | Value to convert
     "! @parameter data_element    | Configured data element, named in the message
     "! @parameter element         | Resolved type of the data element
     "! @raising   zcx_da_variants | The value does not survive the round trip
     METHODS check_round_trip
+      IMPORTING value        TYPE zif_da_variants=>ty_value
+                data_element TYPE zif_da_variants=>ty_data_el
+                element      TYPE REF TO cl_abap_elemdescr
+      RAISING   zcx_da_variants.
+
+    "! Rejects a number with more decimals than its type has places for.
+    "! @parameter value           | Value to convert
+    "! @parameter data_element    | Configured data element, named in the message
+    "! @parameter element         | Resolved type of the data element
+    "! @raising   zcx_da_variants | The value is no number, too large, or would be rounded
+    METHODS check_rounding
       IMPORTING value        TYPE zif_da_variants=>ty_value
                 data_element TYPE zif_da_variants=>ty_data_el
                 element      TYPE REF TO cl_abap_elemdescr
@@ -55,7 +66,7 @@ CLASS zcl_da_value_check DEFINITION
 
     "! Strips what a type adds by itself, so that only real losses remain visible.
     "! @parameter value     | Value to normalise
-    "! @parameter type_kind | Type kind of the target, drives the leading zero rule
+    "! @parameter type_kind | Type kind of the target, decides which zeros it adds
     "! @parameter result    | Comparable form of the value
     METHODS normalized
       IMPORTING value         TYPE zif_da_variants=>ty_value
@@ -167,11 +178,25 @@ CLASS zcl_da_value_check IMPLEMENTATION.
 
       WHEN cl_abap_typedescr=>typekind_char
         OR cl_abap_typedescr=>typekind_num
-        OR cl_abap_typedescr=>typekind_string.
-        " character like targets truncate and filter without raising anything
+        OR cl_abap_typedescr=>typekind_string
+        OR cl_abap_typedescr=>typekind_hex
+        OR cl_abap_typedescr=>typekind_xstring.
+        " character like and byte like targets truncate and filter without raising anything
         check_round_trip( value        = value
                           data_element = data_element
                           element      = element ).
+
+      WHEN cl_abap_typedescr=>typekind_int
+        OR cl_abap_typedescr=>typekind_int1
+        OR cl_abap_typedescr=>typekind_int2
+        OR cl_abap_typedescr=>typekind_int8
+        OR cl_abap_typedescr=>typekind_packed
+        OR cl_abap_typedescr=>typekind_decfloat16
+        OR cl_abap_typedescr=>typekind_decfloat34.
+        " decimal targets refuse text and overflow, but round what they have no place for
+        check_rounding( value        = value
+                        data_element = data_element
+                        element      = element ).
 
       WHEN OTHERS.
         " every other type reports on its own that the value does not fit
@@ -206,6 +231,23 @@ CLASS zcl_da_value_check IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD check_rounding.
+
+    DATA(target) = zif_da_value_check~convert( value        = value
+                                               data_element = data_element
+                                               element      = element ).
+
+    ASSIGN target->* TO FIELD-SYMBOL(<target>).
+
+    " the target has accepted the text as a number, so this conversion accepts it as well
+    IF CONV decfloat34( value ) <> <target>.
+      RAISE EXCEPTION NEW zcx_da_variants( textid = zcx_da_variants=>value_does_not_fit
+                                           msgv1  = data_element ).
+    ENDIF.
+
+  ENDMETHOD.
+
+
   METHOD normalized.
 
     result = condense( CONV string( value ) ).
@@ -215,13 +257,20 @@ CLASS zcl_da_value_check IMPLEMENTATION.
       SHIFT result LEFT DELETING LEADING '0'.
     ENDIF.
 
+    " a byte type pads with trailing zeros, the shift itself with leading blanks
+    IF type_kind = cl_abap_typedescr=>typekind_hex OR type_kind = cl_abap_typedescr=>typekind_xstring.
+      SHIFT result RIGHT DELETING TRAILING '0'.
+      result = condense( result ).
+    ENDIF.
+
   ENDMETHOD.
 
 
   METHOD check_date.
 
-    " a date field is character like, so an impossible day is copied straight in
-    DATA(text) = condense( CONV string( value ) ).
+    " a date field is character like, so an impossible day is copied straight in. A leading
+    " blank stays in the text: it is copied as well and shifts the digits behind it.
+    DATA(text) = CONV string( value ).
 
     IF strlen( text ) <> date_length OR text CN digits.
       RAISE EXCEPTION NEW zcx_da_variants( textid = zcx_da_variants=>invalid_date
@@ -249,7 +298,8 @@ CLASS zcl_da_value_check IMPLEMENTATION.
 
   METHOD check_time.
 
-    DATA(text) = condense( CONV string( value ) ).
+    " as with a date, a leading blank would be copied and shift the digits behind it
+    DATA(text) = CONV string( value ).
 
     IF strlen( text ) <> time_length OR text CN digits.
       RAISE EXCEPTION NEW zcx_da_variants( textid = zcx_da_variants=>invalid_time

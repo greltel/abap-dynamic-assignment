@@ -119,13 +119,15 @@ INTERFACE zif_da_variants
   "! <p>The first rule that answers decides. A rule with <em>sign_exclude</em> that answers
   "! stops the search and reports no match, which is how a hole is punched into a
   "! range that otherwise maps as a whole.</p>
+  "! <p>An input the configured type cannot hold unchanged is refused instead of being
+  "! truncated or rounded into a value that matches.</p>
   "!
   "! @parameter parameter_id    | Parameter holding the rules, case insensitive
   "! @parameter program_name    | Program scope, defaults to <em>GLOBAL</em>
   "! @parameter input           | Value to classify
   "! @parameter mapping_value   | Mapping value of the rule that matched
   "! @parameter matched         | <em>abap_true</em> when a rule included the input
-  "! @raising   zcx_da_variants | The parameter is unknown, or a value does not convert
+  "! @raising   zcx_da_variants | The parameter is unknown, or a type cannot hold a value
   METHODS map_value
     IMPORTING parameter_id  TYPE ty_parameterid
               program_name  TYPE ty_progname OPTIONAL

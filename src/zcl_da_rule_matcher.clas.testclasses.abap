@@ -13,6 +13,8 @@ CLASS ltc_rule_matcher DEFINITION FINAL FOR TESTING
 
     CONSTANTS numeric_element TYPE zif_da_variants=>ty_data_el VALUE 'ZDE_DA_COUNTER' ##NO_TEXT.
     CONSTANTS integer_element TYPE zif_da_variants=>ty_data_el VALUE 'INT4' ##NO_TEXT.
+    CONSTANTS char1_element   TYPE zif_da_variants=>ty_data_el VALUE 'ZDE_DA_SIGN' ##NO_TEXT.
+    CONSTANTS date_element    TYPE zif_da_variants=>ty_data_el VALUE 'DATUM' ##NO_TEXT.
 
     METHODS setup.
 
@@ -52,6 +54,18 @@ CLASS ltc_rule_matcher DEFINITION FINAL FOR TESTING
     " ----- patterns ----------------------------------------------------------
     "! NP answers for everything its pattern does not cover.
     METHODS given_np_then_uncovered       FOR TESTING RAISING cx_static_check.
+    "! The blanks that pad the input field are not part of the value a pattern sees.
+    METHODS given_suffix_then_no_padding  FOR TESTING RAISING cx_static_check.
+
+    " ----- an input its type would change in silence -------------------------
+    "! CHAR truncates, so a longer input must not match the rule for its first characters.
+    METHODS given_long_input_then_error   FOR TESTING.
+    "! NUMC turns text into zeros, so text must not match a rule for small numbers.
+    METHODS given_text_for_numc_then_err  FOR TESTING.
+    "! The two sided operators must refuse such an input as well.
+    METHODS given_text_for_bt_then_error  FOR TESTING.
+    "! A day that does not exist must not match a rule for the days around it.
+    METHODS given_bad_date_then_error     FOR TESTING.
 
     "! Evaluates an operator with the bound 100 for the inputs 9, 100 and 101.
     "! <p>As text 9 sorts above 100, so a comparison that is not typed shows up as well.</p>
@@ -79,6 +93,15 @@ CLASS ltc_rule_matcher DEFINITION FINAL FOR TESTING
                 inputs        TYPE string_table
       RETURNING VALUE(result) TYPE string
       RAISING   zcx_da_variants.
+
+    "! Evaluates a rule that has to be refused and returns the reason.
+    "! @parameter variant | Rule to evaluate
+    "! @parameter input   | Value its type cannot hold
+    "! @parameter result  | Message number, initial when the rule was evaluated after all
+    METHODS refusal
+      IMPORTING variant       TYPE zif_da_variants=>ty_variant
+                input         TYPE zif_da_variants=>ty_value
+      RETURNING VALUE(result) TYPE symsgno.
 
     METHODS rule
       IMPORTING option        TYPE zif_da_variants=>ty_opt
@@ -278,6 +301,70 @@ CLASS ltc_rule_matcher IMPLEMENTATION.
   ENDMETHOD.
 
 
+  METHOD given_suffix_then_no_padding.
+
+    " the input is a field of 255 characters, CUST_RET is followed by 247 blanks in it
+    DATA(inputs) = VALUE string_table( ( `CUST_RET` ) ( `CUST_STD` ) ).
+
+    cl_abap_unit_assert=>assert_equals(
+        exp = `X-`
+        act = answers( variant = rule( option = 'CP' low = '*_RET' )
+                       inputs  = inputs )
+        msg = `CP must find the end of the value, not the end of the field` ).
+
+    cl_abap_unit_assert=>assert_equals(
+        exp = `-X`
+        act = answers( variant = rule( option = 'NP' low = '*_RET' )
+                       inputs  = inputs )
+        msg = `NP must find the end of the value, not the end of the field` ).
+
+  ENDMETHOD.
+
+
+  METHOD given_long_input_then_error.
+
+    cl_abap_unit_assert=>assert_equals(
+        exp = zcx_da_variants=>value_does_not_fit-msgno
+        act = refusal( variant = rule( option = 'EQ' low = 'I' data_element = char1_element )
+                       input   = 'INVALID' )
+        msg = `INVALID must not match the rule for I` ).
+
+  ENDMETHOD.
+
+
+  METHOD given_text_for_numc_then_err.
+
+    cl_abap_unit_assert=>assert_equals(
+        exp = zcx_da_variants=>value_does_not_fit-msgno
+        act = refusal( variant = rule( option = 'LE' low = '100' data_element = numeric_element )
+                       input   = 'ABC' )
+        msg = `Text must not match a numeric rule as if it were zero` ).
+
+  ENDMETHOD.
+
+
+  METHOD given_text_for_bt_then_error.
+
+    cl_abap_unit_assert=>assert_equals(
+        exp = zcx_da_variants=>value_does_not_fit-msgno
+        act = refusal( variant = rule( option = 'BT' low = '0' high = '100' data_element = numeric_element )
+                       input   = 'ABC' )
+        msg = `Text must not fall into a numeric range as if it were zero` ).
+
+  ENDMETHOD.
+
+
+  METHOD given_bad_date_then_error.
+
+    cl_abap_unit_assert=>assert_equals(
+        exp = zcx_da_variants=>invalid_date-msgno
+        act = refusal( variant = rule( option = 'GE' low = '20240101' data_element = date_element )
+                       input   = '20241399' )
+        msg = `A day that does not exist must not match a date rule` ).
+
+  ENDMETHOD.
+
+
   METHOD below_at_above.
 
     result = answers( variant = rule( option = option low = '100' data_element = numeric_element )
@@ -305,6 +392,20 @@ CLASS ltc_rule_matcher IMPLEMENTATION.
                                       THEN `X`
                                       ELSE `-` ).
     ENDLOOP.
+
+  ENDMETHOD.
+
+
+  METHOD refusal.
+
+    TRY.
+        cut->accepts( variant = variant
+                      input   = input
+                      element = element_of( variant ) ).
+
+      CATCH zcx_da_variants INTO DATA(refused).
+        result = refused->if_t100_message~t100key-msgno.
+    ENDTRY.
 
   ENDMETHOD.
 
