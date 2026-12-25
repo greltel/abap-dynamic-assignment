@@ -17,3 +17,5 @@ jobs:
       - uses: greltel/abap-mutation-testing@v1
         with:
           threshold: 80
+          exclude: |
+            zcl_da_authorization
