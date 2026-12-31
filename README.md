@@ -64,23 +64,24 @@ The repository was created by [George Drakos](https://www.linkedin.com/in/george
   against an in-memory SQLite database — no ABAP system needed for CI. The other 49 cover the
   behavior pool and the value help providers and run in ADT.
 * **Fiori Elements App** built with RAP: validations, defaults, draft handling, optimistic locking and
-  authorization checks.
+  authorization checks on create, change and delete.
 * **Clean:** abaplint with an extended Clean ABAP rule set runs on every push and pull request.
   Zero findings and a green test run are the merge bar.
 
 ## Prerequisites
 
 * SAP S/4HANA 2023 FPS03 or higher (ABAP 7.58), or SAP BTP ABAP Environment
-* Authorization object `ZDA_VAR` — see [Authorization](#authorization)
+* PFCG roles with the shipped authorization object `ZDA_VAR` — see [Authorization](#authorization)
 
 ## Installation
 
 1. Pull the repository with [abapGit](http://abapgit.org) into a package with the language version
-   *ABAP for Cloud Development*.
-2. Create the authorization field and object **before** activating — see [Authorization](#authorization).
-   The behavior pool and the DCL reference `ZDA_VAR`.
-3. Activate everything.
-4. Publish the service binding `ZUI_DA_VARIANTS_O4`.
+   *ABAP for Cloud Development*. The authorization field `ZDA_PROG` and the authorization object
+   `ZDA_VAR` come with it.
+2. Activate everything.
+3. Publish the service binding `ZUI_DA_VARIANTS_O4`, unless abapGit has already done so.
+4. Give `ZDA_VAR` to the users who maintain variants — see [Authorization](#authorization). Without it
+   the application shows the rows, but refuses to change them.
 5. Create the IAM App, Business Catalog and Launchpad tile so that the application reaches your users.
 
 That is all. The framework instantiates without arguments on its own table `ZTDA_VARIANTS`.
@@ -105,35 +106,46 @@ Consumers that only hold `ZIF_DA_VARIANTS` and call `get_variant`, `set_variant`
 
 ## Authorization
 
-The framework ships an authorization object that the RAP handlers check on every create, update and delete.
+The framework ships an authorization object that protects changes made in the Fiori application. It
+does not protect reading:
 
-**Authorization field** (ADT → New → Other ABAP Repository Object → Authorization Field):
+| In the Fiori application | `ACTVT` | Restricted by `ZDA_PROG` |
+|---|---|---|
+| Change, delete | `02`, `06` | Yes |
+| Create | `01` | No. Whoever may create at all may create for every program |
+| List, search and value helps | Not checked | No. Every user of the application sees every row |
+
+> **Whoever can open the application can read the whole configuration.** The access control of
+> `ZR_DA_VARIANTS` applies to that view only, while the service reads the projection and the value help
+> views on top of it. Decide through the business catalog who gets the application, and do not store
+> anything confidential in a variant.
+
+abapGit imports the authorization field and the authorization object. Should your version not support
+these object types, create them in ADT under New → Other ABAP Repository Object:
 
 | Field | Data element |
 |---|---|
 | `ZDA_PROG` | `ZDE_DA_PROGNAME` |
 
-**Authorization object** (ADT → New → Other ABAP Repository Object → Authorization Object):
-
 | Object | Fields | Permitted activities |
 |---|---|---|
 | `ZDA_VAR` | `ACTVT`, `ZDA_PROG` | 01 Create, 02 Change, 03 Display, 06 Delete |
 
-Build two PFCG roles — most users only need to see what is configured:
+Build one PFCG role for the users who maintain variants. Users who only display them need the
+application, but no authorization for `ZDA_VAR`:
 
 | Role | `ACTVT` | `ZDA_PROG` |
 |---|---|---|
-| Display | `03` | `*` or specific programs |
-| Maintain | `01, 02, 03, 06` | `*` or specific programs |
+| Maintain | `01, 02, 03, 06` | `*`, or the programs whose rows the user may change and delete |
 
-> **`03` is mandatory in the maintain role as well.** The DCL grants read access through
-> `aspect pfcg_auth ( ZDA_VAR, ZDA_PROG, ACTVT = '03' )`, and RAP reads the instance before every
-> update or delete. Without `03` the user sees "record not found" while holding change authorization.
+> **`03` belongs in the maintain role.** RAP reads the instance through `ZR_DA_VARIANTS` before every
+> update or delete, and the access control of that view asks for `ACTVT = '03'`. Without `03` the user
+> sees "record not found" while holding change authorization.
 
-> **The DCL protects the Fiori application, not the programmatic API.** `get_variant` reads the table
-> directly, so a background job is never filtered by the authorizations of a user. That is intentional —
-> a scheduled job must not depend on who happens to be logged on. `set_variant` and `delete_variant`
-> write for the same reason, without an authority check. Know that before you expose them.
+> **The programmatic API checks no authorization at all.** `get_variant` reads the table directly, so a
+> background job is never filtered by the authorizations of a user. That is intentional — a scheduled
+> job must not depend on who happens to be logged on. `set_variant` and `delete_variant` write for the
+> same reason, without an authority check. Know that before you expose them.
 
 ## Usage
 
@@ -472,9 +484,12 @@ value help providers (`ltc_option_vh`, `ltc_sign_vh`) need the RAP runtime and r
 
 ## Known limitations
 
-* **The API does not check authorizations.** `ZDA_VAR` protects the Fiori application through the
-  behaviour definition and the DCL. `set_variant` and `delete_variant` write directly, so anything
-  that can call the class can change configuration.
+* **Reading is not restricted.** The Fiori list and its value helps show every row to every user of the
+  application, with or without `ZDA_VAR`, see [Authorization](#authorization).
+* **Creating is not restricted by program.** `ACTVT` 01 is checked, `ZDA_PROG` is not.
+* **The API does not check authorizations.** `ZDA_VAR` protects changes made in the Fiori application.
+  `set_variant` and `delete_variant` write directly, so anything that can call the class can change
+  configuration.
 * **Direct table access bypasses every validation.** Data maintenance on `ZTDA_VARIANTS` is
   restricted, but a report writing the table directly still gets past every check.
 * **Message variables hold 50 characters.** A cause text longer than that is cut in the message; the
