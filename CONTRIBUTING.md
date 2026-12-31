@@ -30,8 +30,7 @@ style comments.
    (`feature/<topic>` or `fix/<issue-number>`).
 2. Pull the branch into your system with [abapGit](https://abapgit.org) into a
    package that carries the *ABAP for Cloud Development* language version.
-3. Develop in ADT. Format every changed object with **ABAP Cleaner** (default
-   Clean ABAP profile) before staging.
+3. Develop in ADT. abaplint checks the formatting, see step 5.
 4. Run the tests: right-click the package → *Run As* → *ABAP Unit Test*.
    Everything must be green.
 5. Run the off-stack gate locally — the same two jobs run on every pull
