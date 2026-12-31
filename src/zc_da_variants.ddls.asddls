@@ -1,4 +1,5 @@
-// the DCL of ZR_DA_VARIANTS is inherited by this projection, a second role would only repeat it
+// not restricted: the DCL of ZR_DA_VARIANTS applies to direct access to that view only, so this
+// projection returns every row to every user of the application, see Authorization in the README
 @AccessControl.authorizationCheck: #NOT_REQUIRED
 
 @EndUserText.label: 'Projection View for Variants'

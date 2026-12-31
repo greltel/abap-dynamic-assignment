@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [3.1.0] — 2026-12-31
+
+No consumer has to be changed to compile. Check the callers of `map_value`: an input
+its data element cannot hold unchanged now raises `ZCX_DA_VARIANTS`. The new checks
+run when a rule is written, rows stored by 3.0.0 stay as they are.
+
 ### Added
 - `ZIF_DA_RULE_CHECK` with `ZCL_DA_RULE_CHECK`: one completeness check for the
   API and the Fiori application, injected like every other collaborator.
@@ -21,9 +27,10 @@ All notable changes to this project are documented here. The format follows
   after the next buffer synchronisation.
 - The behavior pool refuses a blank `Value` on save, as the API already did.
   The mandatory flag only marks the field on the user interface.
-- The README states what `ZDA_VAR` covers. It protects changes in the Fiori
-  application; the list and the value helps show every row to every user, and
-  create is not restricted by program. The README claimed otherwise before.
+- The README and the comments in the CDS views state what `ZDA_VAR` covers. It
+  protects changes in the Fiori application; the list and the value helps show
+  every row to every user, and create is not restricted by program. Both claimed
+  otherwise before.
 
 ### Fixed
 - `map_value` truncated, filtered or rounded an input its data element could
@@ -149,7 +156,8 @@ Breaking release. See *Upgrading from 2.x* in the README before upgrading.
 - ABAP Unit tests on the OSQL Test Double Framework.
 - abaplint configuration for ABAP for Cloud Development.
 
-[Unreleased]: https://github.com/greltel/abap-dynamic-assignment/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/greltel/abap-dynamic-assignment/compare/v3.1.0...HEAD
+[3.1.0]: https://github.com/greltel/abap-dynamic-assignment/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/greltel/abap-dynamic-assignment/compare/v2.1.0...v3.0.0
 [2.1.0]: https://github.com/greltel/abap-dynamic-assignment/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/greltel/abap-dynamic-assignment/compare/v1.0.0...v2.0.0

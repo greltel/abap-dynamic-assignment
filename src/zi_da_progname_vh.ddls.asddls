@@ -1,4 +1,5 @@
-// reads through ZR_DA_VARIANTS, whose DCL already filters by ZDA_VAR
+// not restricted: the DCL of ZR_DA_VARIANTS applies to direct access to that view only, so this
+// value help lists the programs of all rows, see Authorization in the README
 @AccessControl.authorizationCheck: #NOT_REQUIRED
 
 @EndUserText.label: 'Value Help for Program Name'
