@@ -21,6 +21,9 @@ All notable changes to this project are documented here. The format follows
   after the next buffer synchronisation.
 - The behavior pool refuses a blank `Value` on save, as the API already did.
   The mandatory flag only marks the field on the user interface.
+- The README states what `ZDA_VAR` covers. It protects changes in the Fiori
+  application; the list and the value helps show every row to every user, and
+  create is not restricted by program. The README claimed otherwise before.
 
 ### Fixed
 - `map_value` truncated, filtered or rounded an input its data element could
