@@ -58,10 +58,10 @@ The repository was created by [George Drakos](https://www.linkedin.com/in/george
 * **Testable by design:** Every collaborator sits behind an interface and is injected through the
   constructor, so consumers mock the framework and the framework mocks the system. No test depends on
   the user, the clock, the PFCG roles or the data of the system it runs on.
-* **Unit Tested:** 210 ABAP Unit tests across sixteen test classes, on the OSQL Test Double
-  Framework and `cl_abap_testdouble`. 161 of them also run off-stack on every push and pull request,
-  transpiled to JavaScript by the [abaplint transpiler](https://github.com/abaplint/transpiler)
-  against an in-memory SQLite database — no ABAP system needed for CI. The other 49 cover the
+* **Unit Tested:** 213 ABAP Unit tests across seventeen test classes, on the OSQL and CDS Test
+  Double Frameworks and `cl_abap_testdouble`. 161 of them also run off-stack on every push and pull
+  request, transpiled to JavaScript by the [abaplint transpiler](https://github.com/abaplint/transpiler)
+  against an in-memory SQLite database — no ABAP system needed for CI. The other 52 cover the
   behavior pool and the value help providers and run in ADT.
 * **Fiori Elements App** built with RAP: validations, defaults, draft handling, optimistic locking and
   authorization checks on create, change and delete.
@@ -446,7 +446,7 @@ CATCH zcx_da_variants INTO DATA(error).
 ADT: right click the package -> Run As -> ABAP Unit Test   (Ctrl+Shift+F10)
 ```
 
-210 tests across sixteen test classes. None of them touches real data, the real user, the real
+213 tests across seventeen test classes. None of them touches real data, the real user, the real
 clock or the real authorizations:
 
 | Test class | Covers |
@@ -465,6 +465,7 @@ clock or the real authorizations:
 | `ltc_defaults` | The determination that fills `IsActive`, `Sign` and `Opt` |
 | `ltc_validations` | All three save-time validations, triggered through a real save |
 | `ltc_authorizations` | Global and instance authorization through an injected double |
+| `ltc_draft_edit` | The route of the Fiori app on a stored row: Edit, change the draft, Save |
 | `ltc_option_vh` | The options query provider, including the paging contract |
 | `ltc_sign_vh` | The sign query provider, including the paging contract |
 
