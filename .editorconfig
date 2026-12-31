@@ -10,7 +10,7 @@ indent_style = space
 end_of_line = lf
 indent_size = 2
 
-# ABAP sources are formatted by ABAP Cleaner in ADT; the editor only
+# The formatting of ABAP sources is checked by abaplint; the editor only
 # needs to agree on the basics.
 [*.abap]
 indent_size = 2
