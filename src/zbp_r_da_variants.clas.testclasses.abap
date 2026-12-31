@@ -769,3 +769,229 @@ CLASS ltc_authorizations IMPLEMENTATION.
     result = VALUE #( failed-variants[ 1 ]-%fail-cause OPTIONAL ).
   ENDMETHOD.
 ENDCLASS.
+
+
+"! Covers the route of the Fiori app on a stored row: Edit, change the draft, Save.
+"! <p>Edit reads the active row through the CDS view, so the persistent table comes from
+"! the CDS environment here. A refused save is not committed: the app rolls back as well,
+"! and the commit would write an open draft.</p>
+"! @testing BDEF:ZR_DA_VARIANTS
+CLASS ltc_draft_edit DEFINITION FINAL
+  FOR TESTING RISK LEVEL HARMLESS DURATION SHORT.
+
+  PRIVATE SECTION.
+    CLASS-DATA cds_environment TYPE REF TO if_cds_test_environment.
+    CLASS-DATA sql_environment TYPE REF TO if_osql_test_environment.
+    CLASS-DATA last_counter    TYPE i.
+
+    DATA counter TYPE ztda_variants-counter.
+
+    CONSTANTS test_program   TYPE ztda_variants-progname        VALUE 'TEST_PROG'      ##NO_TEXT.
+    CONSTANTS test_parameter TYPE ztda_variants-parameterid     VALUE 'DRAFT_EDIT'     ##NO_TEXT.
+    CONSTANTS numeric_el     TYPE ztda_variants-data_element    VALUE 'ZDE_DA_COUNTER' ##NO_TEXT.
+    CONSTANTS stored_low     TYPE ztda_variants-value           VALUE '50'.
+    CONSTANTS stored_high    TYPE ztda_variants-high_value      VALUE '100'.
+    CONSTANTS valid_high     TYPE ztda_variants-high_value      VALUE '200'.
+    CONSTANTS reversed_high  TYPE ztda_variants-high_value      VALUE '10'.
+    CONSTANTS stored_at      TYPE ztda_variants-last_changed_at VALUE '20260101120000'.
+
+    CLASS-METHODS class_setup.
+    CLASS-METHODS class_teardown.
+
+    METHODS setup.
+    METHODS teardown.
+
+    "! A valid change of a stored row must reach the table.
+    METHODS given_valid_edit_then_saved    FOR TESTING RAISING cx_static_check.
+    "! Bounds in the wrong order must stop the save and leave the active row as it was.
+    METHODS given_reversed_edit_then_kept  FOR TESTING RAISING cx_static_check.
+    "! The refusal must point the user to the upper bound.
+    METHODS given_reversed_then_high_field FOR TESTING RAISING cx_static_check.
+
+    METHODS insert_stored_range.
+
+    METHODS edit_and_save
+      IMPORTING high_value        TYPE ztda_variants-high_value
+      EXPORTING refused           TYPE abap_boolean
+                names_upper_bound TYPE abap_boolean.
+
+ENDCLASS.
+
+
+CLASS ltc_draft_edit IMPLEMENTATION.
+  METHOD class_setup.
+    cds_environment = cl_cds_test_environment=>create_for_multiple_cds(
+                          i_for_entities = VALUE #( ( i_for_entity = 'ZR_DA_VARIANTS' ) ) ).
+    " ABAP SQL that names the table directly has to reach the double too
+    cds_environment->enable_double_redirection( ).
+
+    sql_environment = cl_osql_test_environment=>create( i_dependency_list = VALUE #( ( 'ZTDA_VARIANTS_D' ) ) ).
+  ENDMETHOD.
+
+  METHOD class_teardown.
+    cds_environment->destroy( ).
+    sql_environment->destroy( ).
+  ENDMETHOD.
+
+  METHOD setup.
+    cds_environment->clear_doubles( ).
+    sql_environment->clear_doubles( ).
+    lcl_variants_factory=>inject_authorization( NEW ltd_authorization( ) ).
+
+    " Edit takes a real lock, so every test edits a row of its own
+    last_counter += 1.
+    counter = last_counter.
+    insert_stored_range( ).
+  ENDMETHOD.
+
+  METHOD teardown.
+    ROLLBACK ENTITIES.
+    lcl_variants_factory=>inject_authorization( VALUE #( ) ).
+  ENDMETHOD.
+
+  METHOD given_valid_edit_then_saved.
+    " when
+    edit_and_save( EXPORTING high_value = valid_high
+                   IMPORTING refused    = DATA(refused) ).
+
+    " then
+    cl_abap_unit_assert=>assert_false( act = refused
+                                       msg = 'A valid change must be activated' ).
+
+    COMMIT ENTITIES RESPONSE OF zr_da_variants
+           FAILED DATA(commit_failed).
+
+    cl_abap_unit_assert=>assert_initial( act = commit_failed-variants
+                                         msg = 'A valid change must pass the save sequence' ).
+
+    SELECT SINGLE FROM ztda_variants
+      FIELDS high_value
+      WHERE progname    = @test_program
+        AND parameterid = @test_parameter
+        AND counter     = @counter
+      INTO @DATA(saved_high).
+
+    cl_abap_unit_assert=>assert_equals( exp = valid_high
+                                        act = saved_high
+                                        msg = 'The table must hold the changed upper bound' ).
+  ENDMETHOD.
+
+  METHOD given_reversed_edit_then_kept.
+    " when
+    edit_and_save( EXPORTING high_value = reversed_high
+                   IMPORTING refused    = DATA(refused) ).
+
+    " then
+    cl_abap_unit_assert=>assert_true( act = refused
+                                      msg = 'Bounds in the wrong order must stop the activation' ).
+
+    READ ENTITIES OF zr_da_variants
+         ENTITY variants
+         FIELDS ( highvalue )
+         WITH VALUE #( ( %is_draft   = if_abap_behv=>mk-off
+                         progname    = test_program
+                         parameterid = test_parameter
+                         counter     = counter ) )
+         RESULT DATA(active_rows).
+
+    DATA(active_high) = VALUE ztda_variants-high_value( active_rows[ 1 ]-highvalue OPTIONAL ).
+
+    cl_abap_unit_assert=>assert_equals( exp = stored_high
+                                        act = active_high
+                                        msg = 'A refused save must leave the active row unchanged' ).
+  ENDMETHOD.
+
+  METHOD given_reversed_then_high_field.
+    " when
+    edit_and_save( EXPORTING high_value        = reversed_high
+                   IMPORTING names_upper_bound = DATA(names_upper_bound) ).
+
+    " then
+    cl_abap_unit_assert=>assert_true( act = names_upper_bound
+                                      msg = 'The message must be bound to the field Value (High)' ).
+  ENDMETHOD.
+
+  METHOD insert_stored_range.
+    cds_environment->insert_test_data( VALUE zcl_da_variants=>ty_variants(
+                                           ( progname              = test_program
+                                             parameterid           = test_parameter
+                                             counter               = counter
+                                             is_active             = abap_true
+                                             sign                  = 'I'
+                                             opt                   = 'BT'
+                                             value                 = stored_low
+                                             high_value            = stored_high
+                                             data_element          = numeric_el
+                                             created_at            = stored_at
+                                             last_changed_at       = stored_at
+                                             local_last_changed_at = stored_at ) ) ).
+  ENDMETHOD.
+
+  METHOD edit_and_save.
+    CLEAR: refused,
+           names_upper_bound.
+
+    MODIFY ENTITIES OF zr_da_variants
+           ENTITY variants
+           EXECUTE edit
+           FROM VALUE #( ( %cid                    = 'EDIT'
+                           progname                = test_program
+                           parameterid             = test_parameter
+                           counter                 = counter
+                           %param-preserve_changes = abap_true ) )
+           FAILED DATA(edit_failed).
+
+    cl_abap_unit_assert=>assert_initial( act = edit_failed-variants
+                                         msg = 'Edit on a stored row must open a draft' ).
+
+    MODIFY ENTITIES OF zr_da_variants
+           ENTITY variants
+           UPDATE FIELDS ( highvalue )
+           WITH VALUE #( ( %is_draft   = if_abap_behv=>mk-on
+                           progname    = test_program
+                           parameterid = test_parameter
+                           counter     = counter
+                           highvalue   = high_value ) )
+           FAILED DATA(update_failed).
+
+    cl_abap_unit_assert=>assert_initial( act = update_failed-variants
+                                         msg = 'The draft must accept the change' ).
+
+    MODIFY ENTITIES OF zr_da_variants
+           ENTITY variants
+           EXECUTE activate
+           FROM VALUE #( ( %cid        = 'ACTIVATE'
+                           progname    = test_program
+                           parameterid = test_parameter
+                           counter     = counter ) )
+           FAILED DATA(activate_failed)
+           REPORTED DATA(activate_reported).
+
+    refused = xsdbool( activate_failed-variants IS NOT INITIAL ).
+
+    IF refused = abap_false.
+      RETURN.
+    ENDIF.
+
+    " the validations report state messages, which a read of the draft returns
+    READ ENTITIES OF zr_da_variants
+         ENTITY variants
+         FIELDS ( highvalue )
+         WITH VALUE #( ( %is_draft   = if_abap_behv=>mk-on
+                         progname    = test_program
+                         parameterid = test_parameter
+                         counter     = counter ) )
+         RESULT DATA(drafts)
+         REPORTED DATA(draft_reported).
+
+    DATA(draft_high) = VALUE ztda_variants-high_value( drafts[ 1 ]-highvalue OPTIONAL ).
+
+    cl_abap_unit_assert=>assert_equals( exp = high_value
+                                        act = draft_high
+                                        msg = 'A refused save must keep the draft for the correction' ).
+
+    names_upper_bound = xsdbool(
+        line_exists( activate_reported-variants[ %element-highvalue = if_abap_behv=>mk-on ] )
+        OR line_exists( draft_reported-variants[ %element-highvalue = if_abap_behv=>mk-on ] ) ).
+  ENDMETHOD.
+ENDCLASS.

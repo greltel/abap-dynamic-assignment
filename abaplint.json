@@ -10,6 +10,10 @@
       "url": "https://github.com/abapedia/steampunk-2302-api",
       "folder": "/deps",
       "files": "/src/**/*.*"
+    },
+    {
+      "folder": "/lint/stubs",
+      "files": "/**/*.*"
     }
   ],
   "syntax": {

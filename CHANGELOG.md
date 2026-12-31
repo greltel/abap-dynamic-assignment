@@ -10,9 +10,9 @@ All notable changes to this project are documented here. The format follows
 - `ZIF_DA_RULE_CHECK` with `ZCL_DA_RULE_CHECK`: one completeness check for the
   API and the Fiori application, injected like every other collaborator.
 - Messages 025 `unknown_sign`, 026 `unknown_option` and 027 `bounds_reversed`.
-- 66 unit tests (210 in total): every operator below, at and above its bounds,
+- 69 unit tests (213 in total): every operator below, at and above its bounds,
   the limits of dates and times, lost counter races, the content of the
-  mapping table.
+  mapping table, the draft route of the Fiori application.
 
 ### Changed
 - `ZTDA_VARIANTS` is buffered generically by client, program and parameter.
